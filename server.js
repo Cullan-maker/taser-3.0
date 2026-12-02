@@ -17,9 +17,9 @@ app.use((req, res, next) => {
   } else if (req.url.endsWith('manifest.json')) {
     res.setHeader('Content-Type', 'application/manifest+json');
     res.setHeader('Cache-Control', 'no-cache');
-  } else if (req.url.endsWith('.js') || req.url.includes('.js?') || req.url.endsWith('.html') || req.url === '/') {
+  } else if (req.url.endsWith('.js') || req.url.includes('.js?') || req.url.endsWith('.css') || req.url.endsWith('.html') || req.url === '/') {
     res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-    if (req.url.endsWith('sw.js') || req.url.endsWith('service-worker.js')) {
+    if (req.url.includes('sw.js') || req.url.includes('service-worker.js')) {
       res.setHeader('Service-Worker-Allowed', '/');
     }
   }

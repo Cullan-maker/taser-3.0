@@ -26,16 +26,42 @@ export class TaserXR {
     this.useCamera = false;
     this.videoStream = null;
 
-    // Mobile Gyroscope aim & tilt
+    // Mobile Gyroscope aim & tilt (3D Quaternion calibrated orientation)
     this.gyroEnabled = false;
+    this.hasLiveGyroData = false;
     this.calibAlpha = null;
     this.calibBeta = null;
+    this.calibYawDeg = null;
+    this.calibPitchDeg = null;
+    this.calibRollDeg = null;
+    this.currentYawDeg = 0;
+    this.currentPitchDeg = 0;
+    this.currentRollDeg = 0;
+    this._lastRawRollDeg = 0;
     this.lastTiltTime = 0;
     this.tiltState = 'neutral'; // 'neutral' | 'left' | 'right'
     this.onPhysicalTilt = null;
     this.onContinuousTilt = null;
     this._hasMotionAccel = false;
+
+    this._gyroEuler = new THREE.Euler();
+    this._gyroQuat = new THREE.Quaternion();
+    this._gyroQ1 = new THREE.Quaternion(-Math.sqrt(0.5), 0, 0, Math.sqrt(0.5)); // -90° kring X
+    this._gyroQScreen = new THREE.Quaternion();
+    this._gyroZAxis = new THREE.Vector3(0, 0, 1);
+    this._gyroWorldUp = new THREE.Vector3(0, 1, 0);
+    this._gyroFwd = new THREE.Vector3();
+    this._gyroUp = new THREE.Vector3();
+    this._gyroRight = new THREE.Vector3();
+    this._gyroHorizRight = new THREE.Vector3();
+    this._gyroHorizUp = new THREE.Vector3();
+
     this._xrRightVec = new THREE.Vector3();
+    this._xrAimDir = new THREE.Vector3();
+    this._xrReticleTarget = new THREE.Vector3();
+    this._reticleInitialized = false;
+    this.lastKnownFloorY = null;
+    this._boundRefSpace = null;
     this.latestEnvHit = null;
     this._envHitPos = new THREE.Vector3();
     this._envHitNormal = new THREE.Vector3();
@@ -226,6 +252,9 @@ export class TaserXR {
       this._endingSession = false;
       this.hitTestSourceRequested = false;
       this.hasHitTestPose = false;
+      this.lastKnownFloorY = null;
+      this._reticleInitialized = false;
+      this._boundRefSpace = null;
       this.latestEnvHit = null;
 
       // Ensure Three.js WebGL context is transparent and clearColor is 0x000000 with alpha 0
@@ -261,6 +290,7 @@ export class TaserXR {
         throw bindErr || new Error('Kunde inte binda WebXR-referensrymd');
       }
 
+      this._boundRefSpace = boundRefSpace;
       session.addEventListener('end', this._boundOnSessionEnded, { once: true });
 
       if (typeof this.callbacks.onSessionStart === 'function') {
@@ -311,6 +341,9 @@ export class TaserXR {
     this.xrSession = null;
     this.hitTestSourceRequested = false;
     this.hasHitTestPose = false;
+    this.lastKnownFloorY = null;
+    this._reticleInitialized = false;
+    this._boundRefSpace = null;
     this.xrHitTestSource = null;
     this.xrRefSpace = null;
     this.latestEnvHit = null;
@@ -425,37 +458,63 @@ export class TaserXR {
     }
 
     // Placement reticle visas ENDAST när användaren aktivt placerar/flyttar figuren (isPlacing === true)
-    if (this.isPlacing && this.placeMode) {
-      if (hitPose && this.taserScene.placementMarker) {
-        this.taserScene.placementMarker.visible = true;
-        this.taserScene.placementMarker.position.set(
-          hitPose.transform.position.x,
-          hitPose.transform.position.y + 0.01,
-          hitPose.transform.position.z
+    const xrReticle = this.taserScene && (this.taserScene.xrReticle || this.taserScene.placementMarker);
+    if (this.isPlacing && this.placeMode && xrReticle) {
+      let hasTarget = false;
+
+      if (hitPose) {
+        const hitX = hitPose.transform.position.x;
+        const hitY = hitPose.transform.position.y;
+        const hitZ = hitPose.transform.position.z;
+        this.lastKnownFloorY = hitY;
+        this._xrReticleTarget.set(hitX, hitY + 0.01, hitZ);
+        hasTarget = true;
+      } else if (activeCamera) {
+        // 100% följsam golvprojektion även när hit-test tappar ytan (t.ex. mörka mattor/golv)
+        const floorY = (typeof this.lastKnownFloorY === 'number' && Number.isFinite(this.lastKnownFloorY))
+          ? this.lastKnownFloorY
+          : ((this._boundRefSpace === 'local-floor' && activeCamera.position.y > 0.6) ? 0 : (activeCamera.position.y - 1.4));
+
+        activeCamera.getWorldDirection(this._xrAimDir);
+        const horizX = this._xrAimDir.x;
+        const horizZ = this._xrAimDir.z;
+        const horizNorm = Math.hypot(horizX, horizZ);
+        const dirX = horizNorm > 0.001 ? (horizX / horizNorm) : 0;
+        const dirZ = horizNorm > 0.001 ? (horizZ / horizNorm) : -1;
+
+        let horizDist = 3.0;
+        if (this._xrAimDir.y < -0.05) {
+          const t = (floorY - activeCamera.position.y) / this._xrAimDir.y;
+          if (Number.isFinite(t) && t > 0) {
+            horizDist = Math.hypot(this._xrAimDir.x * t, this._xrAimDir.z * t);
+          }
+        }
+        horizDist = Math.max(1.0, Math.min(6.0, horizDist));
+
+        this._xrReticleTarget.set(
+          activeCamera.position.x + dirX * horizDist,
+          floorY + 0.01,
+          activeCamera.position.z + dirZ * horizDist
         );
-        this.taserScene.placementMarker.rotation.set(0, 0, 0);
-        this.taserScene.placementMarker.quaternion.identity();
-        this.taserScene.placementMarker.updateMatrix();
-        this.taserScene.placementMarker.updateMatrixWorld(true);
-      } else if (this.taserScene.placementMarker && (!this.xrHitTestSource || !this.hasHitTestPose) && activeCamera) {
-        // Visa preliminär markör på golvnivå framför kameran tills golvplan detekterats
-        const fwd = this.taserScene._v1.set(0, 0, -1).applyQuaternion(activeCamera.quaternion);
-        fwd.y = 0;
-        if (fwd.lengthSq() < 0.001) fwd.set(0, 0, -1);
-        fwd.normalize().multiplyScalar(2.5);
-        this.taserScene.placementMarker.visible = true;
-        this.taserScene.placementMarker.position.set(
-          activeCamera.position.x + fwd.x,
-          0.01,
-          activeCamera.position.z + fwd.z
-        );
-        this.taserScene.placementMarker.rotation.set(0, 0, 0);
-        this.taserScene.placementMarker.quaternion.identity();
-        this.taserScene.placementMarker.updateMatrix();
-        this.taserScene.placementMarker.updateMatrixWorld(true);
+        hasTarget = true;
+      }
+
+      if (hasTarget) {
+        xrReticle.visible = true;
+        if (!this._reticleInitialized) {
+          xrReticle.position.copy(this._xrReticleTarget);
+          this._reticleInitialized = true;
+        } else {
+          xrReticle.position.lerp(this._xrReticleTarget, 0.35);
+        }
+        xrReticle.rotation.set(0, 0, 0);
+        xrReticle.quaternion.identity();
+        xrReticle.updateMatrix();
+        xrReticle.updateMatrixWorld(true);
       }
     } else {
       // Dölj alltid placement reticle helt efter placering
+      this._reticleInitialized = false;
       if (this.taserScene) {
         if (typeof this.taserScene.hideAllPlacementMarkers === 'function') {
           this.taserScene.hideAllPlacementMarkers();
@@ -465,6 +524,9 @@ export class TaserXR {
           }
           if (this.taserScene.reticle && this.taserScene.reticle.visible) {
             this.taserScene.reticle.visible = false;
+          }
+          if (this.taserScene.xrReticle && this.taserScene.xrReticle.visible) {
+            this.taserScene.xrReticle.visible = false;
           }
         }
       }
@@ -772,9 +834,105 @@ export class TaserXR {
     }
   }
 
+  getScreenOrientationDeg() {
+    if (typeof screen !== 'undefined' && screen.orientation && typeof screen.orientation.angle === 'number') {
+      return screen.orientation.angle || 0;
+    }
+    if (typeof window !== 'undefined' && typeof window.orientation === 'number') {
+      return window.orientation || 0;
+    }
+    return 0;
+  }
+
+  wrapAngleDeg180(deg) {
+    let a = Number(deg) || 0;
+    while (a > 180) a -= 360;
+    while (a < -180) a += 360;
+    return a;
+  }
+
+  evaluateDeviceOrientationSample(rawAlpha, rawBeta, rawGamma, screenOrientDeg = null) {
+    const orientDeg = screenOrientDeg === null ? this.getScreenOrientationDeg() : Number(screenOrientDeg) || 0;
+    const alphaRad = THREE.MathUtils.degToRad(rawAlpha);
+    const betaRad = THREE.MathUtils.degToRad(rawBeta);
+    const gammaRad = THREE.MathUtils.degToRad(rawGamma);
+    const orientRad = THREE.MathUtils.degToRad(orientDeg);
+
+    // W3C DeviceOrientation ('ZXY' enhet -> Three.js Y-up världsrymd via 'YXZ' + RotX(-90°) + skärmvinkel)
+    this._gyroEuler.set(betaRad, alphaRad, -gammaRad, 'YXZ');
+    this._gyroQuat.setFromEuler(this._gyroEuler);
+    this._gyroQuat.multiply(this._gyroQ1);
+    this._gyroQScreen.setFromAxisAngle(this._gyroZAxis, -orientRad);
+    this._gyroQuat.multiply(this._gyroQScreen);
+
+    this._gyroFwd.set(0, 0, -1).applyQuaternion(this._gyroQuat).normalize();
+    this._gyroUp.set(0, 1, 0).applyQuaternion(this._gyroQuat).normalize();
+    this._gyroRight.set(1, 0, 0).applyQuaternion(this._gyroQuat).normalize();
+
+    // 1. Pitch (-180..+90°): kontinuerlig även vid plant grepp rakt mot marken (beta ≈ 0°)
+    let rawPitchDeg = THREE.MathUtils.radToDeg(
+      Math.asin(Math.max(-1, Math.min(1, this._gyroFwd.y)))
+    );
+    if (this._gyroUp.y < 0 && this._gyroFwd.y < -0.5) {
+      rawPitchDeg = -180 - rawPitchDeg;
+    }
+
+    // 2. Yaw: singularitetsfri horisontell riktning oavsett om telefonen pekar mot marken eller rakt fram
+    const absFwdY = Math.abs(this._gyroFwd.y);
+    const poleBlend = THREE.MathUtils.smoothstep(absFwdY, 0.78, 0.98);
+    const upSign = this._gyroFwd.y <= 0 ? 1 : -1;
+    const hx = this._gyroFwd.x + this._gyroUp.x * upSign * poleBlend;
+    const hz = this._gyroFwd.z + this._gyroUp.z * upSign * poleBlend;
+    const rawYawDeg = THREE.MathUtils.radToDeg(Math.atan2(-hx, -hz));
+
+    // 3. Horizon-stabiliserad handleds-roll (påverkas inte av att lyfta/sänka armen mellan marken & horisonten)
+    let rawRollDeg = this._lastRawRollDeg || 0;
+    if (absFwdY < 0.92) {
+      this._gyroHorizRight.crossVectors(this._gyroFwd, this._gyroWorldUp);
+      if (this._gyroHorizRight.lengthSq() > 1e-5) {
+        this._gyroHorizRight.normalize();
+        this._gyroHorizUp.crossVectors(this._gyroHorizRight, this._gyroFwd).normalize();
+        const rDotR = this._gyroRight.dot(this._gyroHorizRight);
+        const rDotU = this._gyroRight.dot(this._gyroHorizUp);
+        rawRollDeg = THREE.MathUtils.radToDeg(Math.atan2(-rDotU, rDotR));
+      }
+    }
+    this._lastRawRollDeg = rawRollDeg;
+
+    if (this.calibYawDeg === null || this.calibPitchDeg === null || this.calibRollDeg === null) {
+      this.calibYawDeg = rawYawDeg;
+      this.calibPitchDeg = rawPitchDeg;
+      this.calibRollDeg = rawRollDeg;
+    }
+
+    const relYawDeg = this.wrapAngleDeg180(rawYawDeg - this.calibYawDeg);
+    const relPitchDeg = Math.max(-82, Math.min(82, rawPitchDeg - this.calibPitchDeg));
+    const relRollDeg = this.wrapAngleDeg180(rawRollDeg - this.calibRollDeg);
+
+    this.hasLiveGyroData = true;
+    this.currentYawDeg = relYawDeg;
+    this.currentPitchDeg = relPitchDeg;
+    this.currentRollDeg = relRollDeg;
+
+    return {
+      rawYawDeg,
+      rawPitchDeg,
+      rawRollDeg,
+      relYawDeg,
+      relPitchDeg,
+      relRollDeg
+    };
+  }
+
   recalibrateGyro() {
     this.calibAlpha = null;
     this.calibBeta = null;
+    this.calibYawDeg = null;
+    this.calibPitchDeg = null;
+    this.calibRollDeg = null;
+    this.currentYawDeg = 0;
+    this.currentPitchDeg = 0;
+    this.currentRollDeg = 0;
     this.tiltState = 'neutral';
   }
 
@@ -788,94 +946,78 @@ export class TaserXR {
     if (this.gyroEnabled) return;
     this.calibAlpha = null;
     this.calibBeta = null;
+    this.calibYawDeg = null;
+    this.calibPitchDeg = null;
+    this.calibRollDeg = null;
+    this.hasLiveGyroData = false;
+    this.currentYawDeg = 0;
+    this.currentPitchDeg = 0;
+    this.currentRollDeg = 0;
     this.lastTiltTime = 0;
     this.tiltState = 'neutral';
     this._hasMotionAccel = false;
     this.gyroEnabled = true;
 
     // Tactical Constants for Snärt / Wrist Tilt (TASER 7 Tilt Select)
-    const ACCEL_TILT_THRESHOLD = 42; // Symmetrisk rullvinkel via gravitation (±42°, oberoende av pitch/beta)
-    const ACCEL_NEUTRAL_THRESHOLD = 20; // Återställ till neutral när |roll| < 20°
-    const ORIENT_TILT_THRESHOLD = 45; // Fallback-vinkel via deviceorientation (±45°)
+    const ACCEL_TILT_THRESHOLD = 42;
+    const ACCEL_NEUTRAL_THRESHOLD = 20;
+    const ORIENT_TILT_THRESHOLD = 45;
     const ORIENT_NEUTRAL_THRESHOLD = 22;
-    const FLICK_RATE_THRESHOLD = 155; // deg/s vid snabb handledssnärt
-    const COOLDOWN_MS = 600; // Debounce som förhindrar dubbeltriggning vid rekyl men tillåter direkt byte tillbaka
+    const FLICK_RATE_THRESHOLD = 165; // deg/s vid snabb handledssnärt
+    const COOLDOWN_MS = 600;
 
     let lastGamma = null;
-    let lastGammaTime = 0;
 
     const handleOrientation = (event) => {
-      // 1. NaN and Undefined Sanitizer
       const rawAlpha = typeof event.alpha === 'number' && !isNaN(event.alpha) ? event.alpha : null;
       const rawBeta = typeof event.beta === 'number' && !isNaN(event.beta) ? event.beta : null;
       const rawGamma = typeof event.gamma === 'number' && !isNaN(event.gamma) ? event.gamma : null;
 
-      // Continuous real-time roll fallback if accelerometer isn't supplying gravity roll
-      if (!this.xrSession && !this._hasMotionAccel && rawGamma !== null && typeof this.onContinuousTilt === 'function') {
-        const absBetaNow = rawBeta !== null ? Math.abs(rawBeta) : 0;
-        if (absBetaNow < 88) {
-          this.onContinuousTilt(Math.max(-90, Math.min(90, rawGamma)));
-        }
+      if (rawAlpha === null || rawBeta === null || rawGamma === null) {
+        return;
       }
 
-      // 2. Physical Tilt Fallback (används endast om WebXR inte är aktivt och devicemotion saknar accelerometer)
-      if (!this.xrSession && !this._hasMotionAccel && rawGamma !== null && typeof this.onPhysicalTilt === 'function') {
+      const sample = this.evaluateDeviceOrientationSample(rawAlpha, rawBeta, rawGamma);
+      lastGamma = sample.relRollDeg;
+
+      // 1. Kontinuerlig kalibrerad handleds-lutning (Tilt / Cant) i 60 FPS utan skakningar
+      if (!this.xrSession && typeof this.onContinuousTilt === 'function') {
+        this.onContinuousTilt(Math.max(-135, Math.min(135, sample.relRollDeg)));
+      }
+
+      // 2. Physical Tilt Select via kalibrerad vinkel (triggning vid ±45° vridning från nollställt grepp)
+      if (!this.xrSession && typeof this.onPhysicalTilt === 'function') {
         const now = Date.now();
-        const absGamma = Math.abs(rawGamma);
-        const absBeta = rawBeta !== null ? Math.abs(rawBeta) : 0;
-        const dt = lastGammaTime > 0 ? (now - lastGammaTime) / 1000 : 0.016;
-        const angularVelocity = (lastGamma !== null && dt > 0.005) ? Math.abs(rawGamma - lastGamma) / dt : 0;
-
-        lastGamma = rawGamma;
-        lastGammaTime = now;
-
-        if (absGamma < ORIENT_NEUTRAL_THRESHOLD) {
+        const absRoll = Math.abs(sample.relRollDeg);
+        if (absRoll < ORIENT_NEUTRAL_THRESHOLD) {
           this.tiltState = 'neutral';
-        } else if (absBeta < 87) {
-          const isFlick = absGamma >= ORIENT_TILT_THRESHOLD && (angularVelocity > 65 || absGamma >= 55);
-          if (isFlick && (now - this.lastTiltTime > COOLDOWN_MS)) {
-            const currentDir = rawGamma > 0 ? 'right' : 'left';
-            if (this.tiltState === 'neutral' || this.tiltState !== currentDir) {
-              this.triggerPhysicalTilt(currentDir, rawGamma, now);
-            }
+        } else if (absRoll >= ORIENT_TILT_THRESHOLD && (now - this.lastTiltTime > COOLDOWN_MS)) {
+          const currentDir = sample.relRollDeg > 0 ? 'right' : 'left';
+          if (this.tiltState === 'neutral' || this.tiltState !== currentDir) {
+            this.triggerPhysicalTilt(currentDir, sample.relRollDeg, now);
           }
         }
-      } else if (rawGamma !== null) {
-        lastGamma = rawGamma;
       }
 
-      // 3. Sighting / Aim Tracking (Alpha & Beta)
-      if (this.xrSession || rawAlpha === null || rawBeta === null) return;
+      // 3. Sighting / World-Space Aim Tracking (utan gimbal-låsning eller artificiella snäva kanter)
+      if (this.xrSession) return;
 
-      if (this.calibAlpha === null || this.calibBeta === null) {
-        this.calibAlpha = rawAlpha;
-        this.calibBeta = rawBeta;
-      }
-
-      let deltaX = rawAlpha - this.calibAlpha;
-      if (deltaX > 180) deltaX -= 360;
-      if (deltaX < -180) deltaX += 360;
-      const deltaY = rawBeta - this.calibBeta;
-
-      let aimX = 50 + deltaX * -1.0;
-      let aimY = 50 + deltaY * -1.5;
-
-      // NaN Sanitizer for viewport aim coordinates
+      let aimX = 50 - sample.relYawDeg * 1.1;
+      let aimY = 50 + sample.relPitchDeg * 1.1;
       if (isNaN(aimX) || !isFinite(aimX)) aimX = 50;
       if (isNaN(aimY) || !isFinite(aimY)) aimY = 50;
-
-      aimX = Math.max(10, Math.min(90, aimX));
-      aimY = Math.max(10, Math.min(90, aimY));
+      aimX = Math.max(5, Math.min(95, aimX));
+      aimY = Math.max(5, Math.min(95, aimY));
 
       if (typeof onOrientationChange === 'function') {
-        onOrientationChange(aimX, aimY);
+        onOrientationChange(aimX, aimY, sample);
       }
     };
 
     this._orientationHandler = handleOrientation;
     window.addEventListener('deviceorientation', this._orientationHandler);
 
-    // Primär snärt- & lutningsavkänning via devicemotion (gravitationsvektor + pitch-anpassad gyroskop-hastighet)
+    // Snärtavkänning via devicemotion (snabb handledssnärt + fallback om deviceorientation saknas)
     if (typeof window !== 'undefined' && ('DeviceMotionEvent' in window || 'ondevicemotion' in window)) {
       this._motionHandler = (e) => {
         if (!this.gyroEnabled || this.xrSession) return;
@@ -895,19 +1037,21 @@ export class TaserXR {
             hasValidGravity = true;
             isUpright = Math.abs(ay) > Math.abs(az);
 
-            const gravRollDeg = (Math.asin(Math.max(-1, Math.min(1, -ax / gMag))) * 180) / Math.PI;
-            if (typeof this.onContinuousTilt === 'function' && isFinite(gravRollDeg)) {
-              this.onContinuousTilt(gravRollDeg);
-            }
-
-            if (typeof this.onPhysicalTilt === 'function') {
-              if (Math.abs(gravRollDeg) < ACCEL_NEUTRAL_THRESHOLD) {
-                this.tiltState = 'neutral';
-              } else if (Math.abs(gravRollDeg) >= ACCEL_TILT_THRESHOLD && (now - this.lastTiltTime > COOLDOWN_MS)) {
-                const dir = gravRollDeg > 0 ? 'right' : 'left';
-                if (this.tiltState === 'neutral' || this.tiltState !== dir) {
-                  this.triggerPhysicalTilt(dir, gravRollDeg, now);
-                  return;
+            // Använd endast rå gravitations-roll som fallback om deviceorientation inte redan matar kalibrerad kvaternion-roll
+            if (!this.hasLiveGyroData) {
+              const gravRollDeg = (Math.asin(Math.max(-1, Math.min(1, -ax / gMag))) * 180) / Math.PI;
+              if (typeof this.onContinuousTilt === 'function' && isFinite(gravRollDeg)) {
+                this.onContinuousTilt(gravRollDeg);
+              }
+              if (typeof this.onPhysicalTilt === 'function') {
+                if (Math.abs(gravRollDeg) < ACCEL_NEUTRAL_THRESHOLD) {
+                  this.tiltState = 'neutral';
+                } else if (Math.abs(gravRollDeg) >= ACCEL_TILT_THRESHOLD && (now - this.lastTiltTime > COOLDOWN_MS)) {
+                  const dir = gravRollDeg > 0 ? 'right' : 'left';
+                  if (this.tiltState === 'neutral' || this.tiltState !== dir) {
+                    this.triggerPhysicalTilt(dir, gravRollDeg, now);
+                    return;
+                  }
                 }
               }
             }
@@ -917,7 +1061,6 @@ export class TaserXR {
         if (e.rotationRate && typeof this.onPhysicalTilt === 'function') {
           const rotGamma = typeof e.rotationRate.gamma === 'number' && !isNaN(e.rotationRate.gamma) ? e.rotationRate.gamma : 0;
           const rotAlpha = typeof e.rotationRate.alpha === 'number' && !isNaN(e.rotationRate.alpha) ? e.rotationRate.alpha : 0;
-          // Vid upprätt grepp sker sidolutning/snärt runt telefonens Z-axel (alpha), vid plant grepp runt Y-axeln (gamma)
           let primaryRate = rotGamma;
           if (hasValidGravity && isUpright) {
             primaryRate = Math.abs(rotAlpha) >= Math.abs(rotGamma) ? -rotAlpha : rotGamma;

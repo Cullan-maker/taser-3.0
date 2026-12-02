@@ -15,172 +15,37 @@ import { TaserScene } from './scene.js';
 import { TaserXR } from './xr.js';
 import { TaserVoice } from './voice.js';
 import { TaserAIPose } from './pose.js';
+import { ModeLifecycleManager, AppMode } from './lifecycle.js';
+import {
+  VR_CAMERA_FOV,
+  VR_EYE_SEPARATION,
+  WEAPON_VR_SCALE,
+  WEAPON_FALLBACK_Z,
+  GAMEPAD_MAP_STORAGE_KEY,
+  WEAPON_MODE_STORAGE_KEY,
+  INPUT_MAP,
+  DEFAULT_GAMEPAD_MAP,
+  GAMEPAD_MAP,
+  VR_SCENARIOS,
+  normalizeMappingValue,
+  loadGamepadMap,
+  isButtonMapped,
+  formatMappingLabel
+} from './vr-config.js';
+import {
+  drawCrossedBox as drawCIDCrossedBox,
+  renderCIDCanvas,
+  renderGazeReticleCanvas,
+  createCurvedMenuPlaneGeometry as buildCurvedMenuPlaneGeometry
+} from './vr-cid.js';
+
+export { INPUT_MAP, DEFAULT_GAMEPAD_MAP, GAMEPAD_MAP, VR_SCENARIOS };
 
 if (typeof window !== 'undefined') {
   window.THREE = THREE;
   window.StereoEffect = StereoEffect;
   window.GLTFLoader = GLTFLoader;
 }
-
-const VR_CAMERA_FOV = 90;
-const VR_EYE_SEPARATION = 0.072;
-const WEAPON_VR_SCALE = 2.2;
-const WEAPON_FALLBACK_Z = -0.48;
-const GAMEPAD_MAP_STORAGE_KEY = 'taser7_vr_gamepad_map_v2';
-const WEAPON_MODE_STORAGE_KEY = 'taser7_vr_weapon_mode_v1';
-
-/**
- * Redigerbar samlad kontrollmappning för extern Bluetooth-joystick / VR-fjärrkontroll
- * (stöder HTML5 Gamepad API, HID-tangentbord & musknapp i capture-läge).
- */
-export const INPUT_MAP = Object.freeze({
-  fire: Object.freeze({
-    gamepadButtons: [0, 7], // Knapp 0 (A/Trigger) eller Knapp 7 (R2)
-    hidCodes: ['Space', 'KeyJ', 'KeyZ'],
-    mouseButtons: [0]       // MouseLeft (utanför UI-knappar i skarpt läge)
-  }),
-  safety: Object.freeze({
-    gamepadButtons: [1, 3], // Knapp 1 (B) eller Knapp 3 (Y)
-    hidCodes: ['KeyB', 'KeyX', 'KeyC', 'KeyM', 'Escape', 'Backspace']
-  }),
-  arc: Object.freeze({
-    gamepadButtons: [2, 5], // Knapp 2 (X) eller Knapp 5 (R1)
-    hidCodes: ['Enter', 'NumpadEnter']
-  }),
-  confirm: Object.freeze({
-    gamepadButtons: [10, 11], // L3 / R3 spakklick
-    hidCodes: ['Enter', 'NumpadEnter', 'KeyY', 'KeyA']
-  }),
-  move: Object.freeze({
-    gamepadAxes: [0, 1],
-    deadzone: 0.15,
-    gamepadDpad: { up: 12, down: 13, left: 14, right: 15 },
-    hidUp: ['ArrowUp', 'KeyW'],
-    hidDown: ['ArrowDown', 'KeyS'],
-    hidLeft: ['ArrowLeft', 'KeyA'],
-    hidRight: ['ArrowRight', 'KeyD']
-  }),
-  cassette: Object.freeze({
-    gamepadButtons: [4],
-    hidCodes: ['KeyQ', 'Tab']
-  }),
-  reset: Object.freeze({
-    gamepadButtons: [9],
-    hidCodes: ['KeyR']
-  })
-});
-
-/**
- * Standardmappning för Gamepad API (används även i kalibreringsmodal & localStorage).
- */
-export const DEFAULT_GAMEPAD_MAP = Object.freeze({
-  fire: [...INPUT_MAP.fire.gamepadButtons],
-  safety: [...INPUT_MAP.safety.gamepadButtons],
-  cassette: INPUT_MAP.cassette.gamepadButtons[0],
-  arc: [...INPUT_MAP.arc.gamepadButtons],
-  confirm: [...INPUT_MAP.confirm.gamepadButtons],
-  reset: INPUT_MAP.reset.gamepadButtons[0]
-});
-
-function normalizeMappingValue(val) {
-  if (Array.isArray(val)) {
-    const clean = val.map((n) => Number(n)).filter((n) => Number.isInteger(n) && n >= 0);
-    return clean.length === 1 ? clean[0] : (clean.length > 1 ? clean : []);
-  }
-  const num = Number(val);
-  return Number.isInteger(num) && num >= 0 ? num : 0;
-}
-
-function loadGamepadMap() {
-  const base = {
-    fire: [...DEFAULT_GAMEPAD_MAP.fire],
-    safety: [...DEFAULT_GAMEPAD_MAP.safety],
-    cassette: DEFAULT_GAMEPAD_MAP.cassette,
-    arc: [...DEFAULT_GAMEPAD_MAP.arc],
-    confirm: [...DEFAULT_GAMEPAD_MAP.confirm],
-    reset: DEFAULT_GAMEPAD_MAP.reset
-  };
-  try {
-    if (typeof localStorage !== 'undefined') {
-      const raw = localStorage.getItem(GAMEPAD_MAP_STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (parsed && typeof parsed === 'object') {
-          for (const key of Object.keys(base)) {
-            if (parsed[key] !== undefined) {
-              base[key] = normalizeMappingValue(parsed[key]);
-            }
-          }
-        }
-      }
-    }
-  } catch (err) {
-    console.warn('[VR Gamepad] Kunde inte läsa sparad mappning:', err);
-  }
-  return base;
-}
-
-export const GAMEPAD_MAP = loadGamepadMap();
-
-function isButtonMapped(buttonIndex, mappingValue) {
-  if (Array.isArray(mappingValue)) {
-    return mappingValue.includes(buttonIndex);
-  }
-  return Number(mappingValue) === buttonIndex;
-}
-
-function formatMappingLabel(mappingValue) {
-  if (Array.isArray(mappingValue)) {
-    return mappingValue.length ? `KNAPP ${mappingValue.join(', ')}` : 'EJ MAPPAD';
-  }
-  return Number.isInteger(Number(mappingValue)) ? `KNAPP ${mappingValue}` : 'EJ MAPPAD';
-}
-
-/**
- * Spegling av samtliga övningar / scenarier från mobilversionen för VR-huvudmenyn.
- */
-export const VR_SCENARIOS = Object.freeze([
-  {
-    id: 'static',
-    type: 'static',
-    title: '1. FRI ÖVNING / 3D-MÅL',
-    badge: 'STATISK PROCEDURFAS',
-    accent: '#2ecc71',
-    threatLevel: 1,
-    isScenarioActive: false,
-    description: 'Statisk 3D-figur på golvet • C1 (12°) / C2 (3.5°), funktionskontroll & pricksäkerhet'
-  },
-  {
-    id: 'charging',
-    type: 'charging',
-    title: '2. KNIVANGREPP / AKUT NÖDVÄRN',
-    badge: 'FRAMSTORMANDE HOT',
-    accent: '#e74c3c',
-    threatLevel: 4,
-    isScenarioActive: true,
-    description: 'Aggressivt framstormande mål • Fäll med NMI innan < 0.8 m • "El, el, el!"'
-  },
-  {
-    id: 'moving',
-    type: 'moving',
-    title: '3. VERBALT MOTSTÅND / BETVINGANDE',
-    badge: 'RÖRLIGT MÅL & RÖST',
-    accent: '#3498db',
-    threatLevel: 3,
-    isScenarioActive: true,
-    description: 'Rörligt mål & eskalering • "Släpp kniven!", "Lägg dig ner!", "Backa!" • NMI >= 10 cm'
-  },
-  {
-    id: 'live-ai',
-    type: 'live-ai',
-    title: '4. MARKÖR-SYNKAT LÄGE (LIVE AI)',
-    badge: 'VERKLIG PERSON',
-    accent: '#FCBE00',
-    threatLevel: 0,
-    isScenarioActive: false,
-    description: 'BlazePose-kamera mot verklig person • Synkar träffar i realtid till Markör-mobil'
-  }
-]);
 
 export class TaserVRApp {
   constructor() {
@@ -213,8 +78,38 @@ export class TaserVRApp {
     this.vrFov = VR_CAMERA_FOV;
     this.applyVRCameraProjection();
     this._webglContextLost = false;
+    this._isBackgroundPaused = false;
     this._activeXRSessionMode = null;
     this._lastWeaponArcGeoTs = 0;
+
+    this.lifecycle = new ModeLifecycleManager({
+      initialMode: AppMode.VR,
+      onBackground: () => {
+        this._isBackgroundPaused = true;
+        this.stopWarningArcHaptics();
+        this.stopHandTracking();
+        if (this.threatInterval) {
+          clearInterval(this.threatInterval);
+          this.threatInterval = null;
+        }
+      },
+      onForeground: () => {
+        this._isBackgroundPaused = false;
+        if (this.scene && this.scene.clock) this.scene.clock.getDelta();
+        const camLeft = document.getElementById('camera-feed-left');
+        if (camLeft && camLeft.srcObject && camLeft.srcObject.active) {
+          this.startHandTracking(camLeft);
+        }
+      },
+      onUnload: () => {
+        this.stopWarningArcHaptics();
+        this.stopHandTracking();
+        this.stopCameraPassThrough();
+        if (this.aiPose) {
+          try { this.aiPose.stop(); } catch (_) {}
+        }
+      }
+    });
 
     this.xr = new TaserXR(this.scene, {
       onSessionStart: this.onXRSessionStart.bind(this),
@@ -1102,7 +997,7 @@ export class TaserVRApp {
           this.startWeaponArcEffect();
         }
 
-        this.audio.startElectricSound();
+        this.audio.startElectricSound(payload.circuitMode || 'open');
         const dEl = document.getElementById('taser-display');
         if (dEl) {
           const isFunk = payload.isFunk && (this.fsm.isFunkLocked || this.fsm.displayState === 'FUNK_MODE') && !this.fsm.isSafe;
@@ -1133,6 +1028,9 @@ export class TaserVRApp {
         this.updateDisplay();
         this.syncWeaponOverlays(this.fsm, 0);
       } else if (event === 'RESET') {
+        if (this.ballistics && typeof this.ballistics.resetProbes === 'function') {
+          this.ballistics.resetProbes();
+        }
         if (this._wireArcPulseInterval) {
           clearInterval(this._wireArcPulseInterval);
           this._wireArcPulseInterval = null;
@@ -2489,14 +2387,19 @@ export class TaserVRApp {
         currentDistance: this.currentDistance,
         heavyClothing: this.fsm.heavyClothing,
         isLiveAR: isLiveARActive,
-        ballisticSpreadCm: spreadInfo.spreadCm
+        ballisticSpreadCm: spreadInfo.spreadCm,
+        chamber: firedChamber
       });
 
       if (evalResult.success) {
         this.isTased = true;
-        this.log(`<span style='color:#2ecc71; font-weight:bold;'>NMI UPPNÅDD!</span> ${evalResult.reason}`);
+        this.log(`<span style='color:#2ecc71; font-weight:bold;'>${evalResult.crossConnect ? '⚡ ADAPTIVE CROSS-CONNECT!' : 'NMI UPPNÅDD!'}</span> ${evalResult.reason}`);
         this.showNMIOverlay(true, evalResult.reason, evalResult.spreadCm);
-        this.fsm.startCycle('NMI påbörjad...', 'DARTS');
+        this.fsm.startCycle(
+          evalResult.crossConnect ? 'Adaptive Cross-Connect: Full NMI!' : 'NMI påbörjad...',
+          'DARTS',
+          { circuitMode: 'closed', crossConnect: evalResult.crossConnect }
+        );
 
         // Send live hit to connected Marker in Firestore
         if (this.liveARRoomCode) {
@@ -2513,6 +2416,11 @@ export class TaserVRApp {
       } else {
         this.log(`<span style='color:#c0392b; font-weight:bold;'>NMI MISSLYCKADES!</span> ${evalResult.reason}`);
         this.showNMIOverlay(false, evalResult.reason, evalResult.spreadCm);
+        this.fsm.startCycle(
+          evalResult.circuitClosed ? 'Sluten krets (smärtpåverkan)...' : 'Öppen krets / Disconnect...',
+          'DARTS',
+          { circuitMode: evalResult.circuitClosed ? 'closed' : 'open' }
+        );
         const canvas = document.getElementById('three-canvas');
         if (canvas) {
           canvas.classList.remove('fail-flash');
@@ -3937,14 +3845,16 @@ export class TaserVRApp {
   }
 
   async startWebXR(type = 'static') {
-    // Använd alltid stabil kamera-passthrough + StereoEffect istället för kraschande immersive-ar
-    this.closeVRMenu();
-    this.enableStereoVR();
-    this.scene.enableARMode();
-    this.initGyro(true);
-    await this.startCameraPassThrough();
-    this.startVirtualScenario(type || 'static');
-    return { success: true, fallback: false, scenario: type };
+    return this.lifecycle.runExclusive('vr-webxr', async () => {
+      // Använd alltid stabil kamera-passthrough + StereoEffect istället för kraschande immersive-ar
+      this.closeVRMenu();
+      this.enableStereoVR();
+      this.scene.enableARMode();
+      this.initGyro(true);
+      await this.startCameraPassThrough();
+      this.startVirtualScenario(type || 'static');
+      return { success: true, fallback: false, scenario: type };
+    });
   }
 
   startVirtualScenario(type = 'static', options = {}) {
@@ -4744,63 +4654,7 @@ export class TaserVRApp {
   }
 
   drawCrossedBox(ctx, x, y, w, h, loaded, label, isActive, inverted = false) {
-    ctx.save();
-    if (inverted) {
-      ctx.fillStyle = loaded ? (isActive ? '#050505' : 'rgba(5,5,5,0.14)') : 'rgba(5,5,5,0.08)';
-      ctx.fillRect(x, y, w, h);
-      ctx.strokeStyle = '#050505';
-      ctx.lineWidth = isActive ? 7 : 4;
-      ctx.strokeRect(x, y, w, h);
-      if (loaded) {
-        ctx.fillStyle = isActive ? '#FCBE00' : '#050505';
-        ctx.font = 'bold 34px monospace';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(label, x + w / 2, y + h / 2);
-      } else {
-        ctx.beginPath();
-        ctx.moveTo(x + 12, y + 12); ctx.lineTo(x + w - 12, y + h - 12);
-        ctx.moveTo(x + w - 12, y + 12); ctx.lineTo(x + 12, y + h - 12);
-        ctx.stroke();
-      }
-      if (isActive) {
-        ctx.fillStyle = '#050505';
-        ctx.fillRect(x, y + h + 10, w, 10);
-      }
-      ctx.restore();
-      return;
-    }
-
-    if (loaded) {
-      ctx.fillStyle = isActive ? '#227a2a' : '#1b5e20';
-      ctx.fillRect(x, y, w, h);
-      ctx.fillStyle = isActive ? '#45e685' : '#2ecc71';
-      ctx.fillRect(x + 6, y + 6, w - 12, h - 12);
-      ctx.strokeStyle = isActive ? '#ffff00' : '#a3f7bf';
-      ctx.lineWidth = isActive ? 7 : 4;
-      ctx.strokeRect(x, y, w, h);
-      ctx.fillStyle = '#041b0c';
-      ctx.font = 'bold 34px monospace';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(label, x + w / 2, y + h / 2);
-    } else {
-      ctx.fillStyle = '#2c3138';
-      ctx.fillRect(x, y, w, h);
-      ctx.strokeStyle = isActive ? '#ffff00' : '#7f8c8d';
-      ctx.lineWidth = isActive ? 6 : 4;
-      ctx.strokeRect(x, y, w, h);
-      ctx.strokeStyle = '#cbd5e1';
-      ctx.beginPath();
-      ctx.moveTo(x + 12, y + 12); ctx.lineTo(x + w - 12, y + h - 12);
-      ctx.moveTo(x + w - 12, y + 12); ctx.lineTo(x + 12, y + h - 12);
-      ctx.stroke();
-    }
-    if (isActive) {
-      ctx.fillStyle = '#ffff00';
-      ctx.fillRect(x, y + h + 10, w, 10);
-    }
-    ctx.restore();
+    drawCIDCrossedBox(ctx, x, y, w, h, loaded, label, isActive, inverted);
   }
 
   updateCIDTexture(c1Loaded, c2Loaded, batteryPct = 99, isSafe = true, activeCh = 1, isFunkMode = false, cycleCount = 0) {
@@ -4811,151 +4665,15 @@ export class TaserVRApp {
     if (this._cidLastKey === cacheKey) return;
     this._cidLastKey = cacheKey;
 
-    const ctx = this.cidCtx;
-    const W = this.cidCanvas.width;
-    const H = this.cidCanvas.height;
-
-    if (pct <= 0) {
-      ctx.fillStyle = '#040507';
-      ctx.fillRect(0, 0, W, H);
-      ctx.strokeStyle = '#334155';
-      ctx.lineWidth = 4;
-      ctx.strokeRect(8, 8, W - 16, H - 16);
-      ctx.fillStyle = '#e74c3c';
-      ctx.font = 'bold 28px monospace';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('BATTERI 0% / UR', W / 2, H / 2);
-      if (this.cidTexture) this.cidTexture.needsUpdate = true;
-      return;
-    }
-
-    const battX = 338, battY = 28, battW = 68, battH = 30;
-
-    if (isSafe) {
-      ctx.fillStyle = '#070b11';
-      ctx.fillRect(0, 0, W, H);
-      ctx.strokeStyle = '#1e293b';
-      ctx.lineWidth = 8;
-      ctx.strokeRect(8, 8, W - 16, H - 16);
-
-      ctx.fillStyle = '#14532d';
-      ctx.fillRect(26, 22, 165, 42);
-      ctx.strokeStyle = '#2ecc71';
-      ctx.lineWidth = 3;
-      ctx.strokeRect(26, 22, 165, 42);
-      ctx.fillStyle = '#4ade80';
-      ctx.font = 'bold 26px monospace';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('SÄKRAD', 108, 44);
-
-      ctx.strokeStyle = '#64748b';
-      ctx.lineWidth = 3;
-      ctx.strokeRect(battX, battY, battW, battH);
-      ctx.fillStyle = '#64748b';
-      ctx.fillRect(battX + battW, battY + 7, 7, 16);
-      ctx.fillStyle = pct > 20 ? '#2ecc71' : '#e74c3c';
-      ctx.fillRect(battX + 4, battY + 4, Math.max(4, Math.round((battW - 8) * (pct / 100))), battH - 8);
-      ctx.fillStyle = '#cbd5e1';
-      ctx.font = 'bold 24px monospace';
-      ctx.textAlign = 'right';
-      ctx.textBaseline = 'top';
-      ctx.fillText(`${pct}%`, W - 26, 30);
-
-      this.drawCrossedBox(ctx, 56, 94, 175, 108, !!c1Loaded, 'C1', false, false);
-      this.drawCrossedBox(ctx, 281, 94, 175, 108, !!c2Loaded, 'C2', false, false);
-      if (this.cidTexture) this.cidTexture.needsUpdate = true;
-      return;
-    }
-
-    if (isFunkMode) {
-      ctx.fillStyle = '#FCBE00';
-      ctx.fillRect(0, 0, W, H);
-      ctx.strokeStyle = '#050505';
-      ctx.lineWidth = 10;
-      ctx.strokeRect(5, 5, W - 10, H - 10);
-      ctx.fillStyle = '#050505';
-      ctx.font = 'bold 23px monospace';
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'top';
-      ctx.fillText('FUNK KONTROLL', 28, 30);
-      ctx.strokeRect(battX, battY, battW, battH);
-      ctx.fillRect(battX + battW, battY + 8, 7, 16);
-      ctx.fillRect(battX + 5, battY + 5, Math.max(4, Math.round((battW - 10) * (pct / 100))), battH - 10);
-      ctx.font = 'bold 24px monospace';
-      ctx.textAlign = 'right';
-      ctx.fillText(`${pct}%`, W - 26, 30);
-
-      if (cycleSec > 0) {
-        ctx.fillStyle = '#050505';
-        ctx.fillRect(40, 84, W - 80, 128);
-        ctx.fillStyle = '#FCBE00';
-        ctx.font = 'bold 34px monospace';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(`5 SEK CYKEL`, W / 2, 126);
-        ctx.font = 'bold 50px monospace';
-        ctx.fillText(`${cycleSec} / 5 SEK`, W / 2, 176);
-      } else {
-        this.drawCrossedBox(ctx, 56, 88, 175, 112, !!c1Loaded, 'C1', activeCh === 1, true);
-        this.drawCrossedBox(ctx, 281, 88, 175, 112, !!c2Loaded, 'C2', activeCh === 2, true);
-      }
-      if (this.cidTexture) this.cidTexture.needsUpdate = true;
-      return;
-    }
-
-    ctx.fillStyle = '#FCBE00';
-    ctx.fillRect(0, 0, W, H);
-    ctx.fillStyle = '#06080b';
-    ctx.fillRect(14, 14, W - 28, H - 28);
-
-    ctx.fillStyle = '#7f1d1d';
-    ctx.fillRect(26, 22, 165, 42);
-    ctx.strokeStyle = '#ff4757';
-    ctx.lineWidth = 3;
-    ctx.strokeRect(26, 22, 165, 42);
-    ctx.fillStyle = '#ff6b81';
-    ctx.font = 'bold 25px monospace';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('OSÄKRAD', 108, 44);
-
-    ctx.strokeStyle = '#FCBE00';
-    ctx.lineWidth = 4;
-    ctx.strokeRect(battX, battY, battW, battH);
-    ctx.fillStyle = '#FCBE00';
-    ctx.fillRect(battX + battW, battY + 7, 7, 16);
-    ctx.fillStyle = pct > 20 ? '#2ecc71' : '#e74c3c';
-    ctx.fillRect(battX + 5, battY + 5, Math.max(4, Math.round((battW - 10) * (pct / 100))), battH - 10);
-
-    ctx.fillStyle = '#FCBE00';
-    ctx.font = 'bold 25px monospace';
-    ctx.textAlign = 'right';
-    ctx.textBaseline = 'top';
-    ctx.fillText(`${pct}%`, W - 26, 30);
-
-    if (cycleSec > 0) {
-      ctx.fillStyle = '#0b192c';
-      ctx.fillRect(42, 82, W - 84, 132);
-      ctx.strokeStyle = '#38bdf8';
-      ctx.lineWidth = 5;
-      ctx.strokeRect(42, 82, W - 84, 132);
-      ctx.fillStyle = '#38bdf8';
-      ctx.font = 'bold 28px monospace';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(`⚡ ELCHOCK / CYKEL ⚡`, W / 2, 118);
-      ctx.fillStyle = '#ffffff';
-      ctx.font = 'bold 52px monospace';
-      ctx.fillText(`${cycleSec} / 5 SEK`, W / 2, 170);
-      const barW = Math.round(((W - 116) * cycleSec) / 5);
-      ctx.fillStyle = '#38bdf8';
-      ctx.fillRect(58, 198, barW, 8);
-    } else {
-      this.drawCrossedBox(ctx, 56, 88, 175, 112, !!c1Loaded, 'C1', activeCh === 1, false);
-      this.drawCrossedBox(ctx, 281, 88, 175, 112, !!c2Loaded, 'C2', activeCh === 2, false);
-    }
+    renderCIDCanvas(this.cidCtx, this.cidCanvas.width, this.cidCanvas.height, {
+      c1Loaded,
+      c2Loaded,
+      batteryPct: pct,
+      isSafe,
+      activeCh,
+      isFunkMode,
+      cycleCount: cycleSec
+    });
     if (this.cidTexture) this.cidTexture.needsUpdate = true;
   }
 
@@ -5641,59 +5359,12 @@ export class TaserVRApp {
     if (this._vrGazeLastKey === stepKey) return;
     this._vrGazeLastKey = stepKey;
 
-    const ctx = this.vrGazeReticleCtx;
-    const S = 128;
-    const cx = S / 2;
-    const cy = S / 2;
-    ctx.clearRect(0, 0, S, S);
-
-    // Subtil basring
-    ctx.strokeStyle = hovering ? 'rgba(252, 190, 0, 0.35)' : 'rgba(255, 255, 255, 0.32)';
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.arc(cx, cy, 34, 0, Math.PI * 2);
-    ctx.stroke();
-
-    // Progressring under 1.5s gaze-dwell
-    if (hovering && p > 0.01) {
-      ctx.save();
-      ctx.strokeStyle = '#FCBE00';
-      ctx.shadowColor = '#FCBE00';
-      ctx.shadowBlur = 10;
-      ctx.lineWidth = 8;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.arc(cx, cy, 34, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * p);
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    // Mittpunkt
-    ctx.fillStyle = hovering ? '#FCBE00' : '#2ecc71';
-    ctx.beginPath();
-    ctx.arc(cx, cy, hovering ? 8 : 6, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = '#05070a';
-    ctx.lineWidth = 2;
-    ctx.stroke();
-
+    renderGazeReticleCanvas(this.vrGazeReticleCtx, p, hovering);
     if (this.vrGazeReticleTexture) this.vrGazeReticleTexture.needsUpdate = true;
   }
 
   createCurvedMenuPlaneGeometry(width, height, radius = 2.0, segX = 24, segY = 2) {
-    const geo = new THREE.PlaneGeometry(width, height, segX, segY);
-    const pos = geo.attributes.position;
-    for (let i = 0; i < pos.count; i++) {
-      const vx = pos.getX(i);
-      const vy = pos.getY(i);
-      const theta = vx / radius;
-      const phi = vy / (radius * 1.5);
-      const curvedX = radius * Math.sin(theta);
-      const curvedZ = (radius - radius * Math.cos(theta)) + (radius * 0.25 * (1 - Math.cos(phi)));
-      pos.setXYZ(i, curvedX, vy, curvedZ);
-    }
-    geo.computeVertexNormals();
-    return geo;
+    return buildCurvedMenuPlaneGeometry(width, height, radius, segX, segY);
   }
 
   disposeVRMenuMeshes() {
@@ -6074,7 +5745,7 @@ export class TaserVRApp {
     const camera = this.scene.camera;
 
     renderer.setAnimationLoop((timestamp, frame) => {
-      if (this._webglContextLost) return;
+      if (this._webglContextLost || this._isBackgroundPaused) return;
 
       this.pollGamepad();
       if (renderer.xr.isPresenting && this.xr.xrSession) {

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'taser7-tactical-v17';
+const CACHE_NAME = 'taser7-tactical-v20';
 
 // Relativa resurser för full kompatibilitet med GitHub Pages undermappar
 const PRECACHE_ASSETS = [
@@ -19,6 +19,9 @@ const PRECACHE_ASSETS = [
   './js/voice.js',
   './js/pose.js',
   './js/vr.js',
+  './js/mobile-launcher.js',
+  './js/tactile-input.js',
+  './js/lifecycle.js',
   './icons/icon-192x192.png',
   './icons/icon-512x512.png',
   './icons/icon-maskable-512x512.png',
@@ -29,8 +32,7 @@ const PRECACHE_ASSETS = [
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then(async (cache) => {
-      console.log('[TASER 7 SW] Cachar app-skal och taktiska resurser...');
-      // Använd allSettled så att en enskild saknad resurs inte kraschar SW-installationen
+      console.log('[TASER 7 SW] Cachar app-skal och taktiska resurser (v20)...');
       await Promise.allSettled(
         PRECACHE_ASSETS.map((asset) =>
           cache.add(asset).catch((err) => {
@@ -60,8 +62,14 @@ self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
 
-  // 1. För sidnavigering (HTML): Network-first med offline-fallback till index.html
-  if (req.mode === 'navigate') {
+  const url = new URL(req.url);
+  const isCodeAsset = req.mode === 'navigate' ||
+    url.pathname.endsWith('.js') ||
+    url.pathname.endsWith('.css') ||
+    url.pathname.endsWith('.html');
+
+  // 1. För HTML/JS/CSS: Network-first med offline-fallback så uppdateringar alltid slår igenom direkt
+  if (isCodeAsset) {
     event.respondWith(
       fetch(req)
         .then((networkResponse) => {
@@ -73,24 +81,18 @@ self.addEventListener('fetch', (event) => {
         })
         .catch(() => {
           return caches.match(req, { ignoreSearch: true })
-            .then((cached) => cached || caches.match('./index.html').then((fallback) => fallback || caches.match('./')));
+            .then((cached) => cached || (req.mode === 'navigate'
+              ? caches.match('./index.html').then((fallback) => fallback || caches.match('./'))
+              : undefined));
         })
     );
     return;
   }
 
-  // 2. För statiska filer (JS, 3D-modell, ikoner, audio): Cache-first med nätverksfallback
+  // 2. För tunga binära filer (3D-modell, ikoner, audio): Cache-first med nätverksfallback
   event.respondWith(
     caches.match(req).then((cachedResponse) => {
       if (cachedResponse) {
-        // Uppdatera i bakgrunden (stale-while-revalidate för applikationsfiler)
-        fetch(req)
-          .then((networkResponse) => {
-            if (networkResponse && networkResponse.status === 200) {
-              caches.open(CACHE_NAME).then((cache) => cache.put(req, networkResponse));
-            }
-          })
-          .catch(() => {/* Tyst offline */});
         return cachedResponse;
       }
 

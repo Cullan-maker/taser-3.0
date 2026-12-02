@@ -19,11 +19,23 @@
     <link rel="icon" type="image/svg+xml" href="./icons/icon.svg">
     <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192x192.png">
     <link rel="icon" type="image/png" sizes="512x512" href="./icons/icon-512x512.png">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
     <script>
+      if ('caches' in window) {
+        caches.keys().then((keys) => {
+          keys.filter((k) => k.startsWith('taser7-tactical-') && k !== 'taser7-tactical-v20')
+            .forEach((k) => caches.delete(k));
+        }).catch(() => {});
+      }
       if ('serviceWorker' in navigator) {
         window.addEventListener('load', () => {
-          navigator.serviceWorker.register('./sw.js')
-            .then((reg) => console.log('[PWA] SW aktiv (scope):', reg.scope))
+          navigator.serviceWorker.register('./sw.js?v=20')
+            .then((reg) => {
+              reg.update().catch(() => {});
+              console.log('[PWA] SW aktiv (scope):', reg.scope);
+            })
             .catch((err) => console.warn('[PWA] SW registrering:', err));
         });
       }
@@ -37,106 +49,167 @@
             height: 100dvh;
             margin: 0;
             padding: 0;
-            background-color: #050505;
-            color: #ecf0f1;
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+            background-color: #090b0f;
+            color: #e6ebf2;
+            font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
             overflow: hidden;
             overscroll-behavior: none;
             user-select: none;
             -webkit-user-select: none;
+            -webkit-font-smoothing: antialiased;
         }
 
-        /* ----- SIMULATOR MASTER WRAPPER (PORTRAIT LÅST) ----- */
+        /* ----- SIMULATOR MASTER WRAPPER (RESPONSIV MOBIL + DESKTOP) ----- */
         .simulator-wrapper {
             display: flex;
             flex-direction: column;
             width: 100%;
-            max-width: 460px;
+            max-width: 520px;
             height: 100%;
             height: 100dvh;
             margin: 0 auto;
-            padding: env(safe-area-inset-top, 6px) 6px env(safe-area-inset-bottom, 8px) 6px;
+            padding: env(safe-area-inset-top, 6px) 10px env(safe-area-inset-bottom, 10px) 10px;
             position: relative;
             z-index: 2;
             background: transparent;
             pointer-events: none;
+            gap: 8px;
         }
 
-        /* HEADER */
+        /* 2-KOLUMNS ARBETSOMRÅDE (STACKAD PÅ MOBIL, SIDE-BY-SIDE PÅ DESKTOP) */
+        .simulator-workspace {
+            flex: 1 1 auto;
+            min-height: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            width: 100%;
+            pointer-events: none;
+        }
+
+        /* REN 3-ZONS TOPPBAR */
         .header-bar {
             flex: 0 0 auto;
             display: flex;
             align-items: center;
             justify-content: space-between;
+            gap: 10px;
             width: 100%;
-            padding: 2px 6px 4px 86px;
-            height: 34px;
+            padding: 4px 4px;
+            min-height: 40px;
             position: relative;
             z-index: 100;
             pointer-events: auto;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+        }
+
+        .header-brand-group {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            min-width: 0;
         }
 
         h1.main-title {
-            color: #f1c40f;
+            color: #f8fafc;
             margin: 0;
-            font-size: 14px;
-            letter-spacing: 2px;
+            font-family: 'Chakra Petch', 'Plus Jakarta Sans', sans-serif;
+            font-size: 16px;
+            letter-spacing: 0.08em;
+            font-weight: 700;
             text-transform: uppercase;
-            text-shadow: 0 2px 4px rgba(0,0,0,0.9);
-            font-weight: 800;
+            white-space: nowrap;
+            flex-shrink: 0;
         }
+        h1.main-title span {
+            color: #FCBE00;
+        }
+
+        .header-status-line {
+            display: none;
+            align-items: center;
+            gap: 6px;
+            font-size: 12px;
+            font-weight: 600;
+            color: #94a3b8;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .header-status-sep { color: #475569; }
+        .header-status-item { color: #f87171; transition: color 0.2s ease; }
+        .header-status-item.ok { color: #4ade80; }
+        .header-status-item.stealth { color: #c084fc; }
 
         .header-actions {
             display: flex;
             gap: 6px;
             align-items: center;
+            flex-shrink: 0;
+        }
+
+        .header-link-btn {
+            background: rgba(255, 255, 255, 0.05);
+            color: #cbd5e1;
+            border: 1px solid rgba(255, 255, 255, 0.09);
+            border-radius: 8px;
+            font-family: inherit;
+            font-size: 12px;
+            font-weight: 600;
+            padding: 6px 10px;
+            min-height: 34px;
+            cursor: pointer;
+            white-space: nowrap;
+            flex-shrink: 0;
+            transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+        }
+        .header-link-btn:hover {
+            background: rgba(255, 255, 255, 0.1);
+            color: #ffffff;
+        }
+        .header-link-btn.accent {
+            color: #facc15;
+            border-color: rgba(250, 204, 21, 0.35);
+            background: rgba(250, 204, 21, 0.08);
         }
 
         .pwa-btn {
-            background: linear-gradient(to bottom, #f39c12, #d68910);
-            color: #000;
-            border: 1px solid #b7790b;
-            border-radius: 4px;
-            font-size: 9px;
-            font-weight: bold;
-            padding: 3px 7px;
+            background: #facc15;
+            color: #090b0f;
+            border: none;
+            border-radius: 7px;
+            font-size: 11px;
+            font-weight: 700;
+            padding: 6px 10px;
             cursor: pointer;
             display: none;
-            text-transform: uppercase;
-            box-shadow: 0 2px 4px rgba(0,0,0,0.5);
+            white-space: nowrap;
         }
 
         .offline-badge {
             display: none;
-            background: #c0392b;
-            color: #fff;
-            font-size: 8px;
-            font-weight: bold;
-            padding: 2px 5px;
-            border-radius: 3px;
-            letter-spacing: 1px;
-            text-transform: uppercase;
+            color: #f87171;
+            font-size: 11px;
+            font-weight: 700;
+            white-space: nowrap;
         }
 
-        /* ----- ÖVRE HALVAN: MÅLBILDEN (3D-VYN) ----- */
+        /* ----- MÅLBILDEN (3D-VYN) ----- */
         .viewport {
-            flex: 0 0 43%;
-            min-height: 200px;
-            max-height: 46vh;
+            flex: 1 1 44%;
+            min-height: 205px;
             width: 100%;
-            border: 2px solid #222;
-            border-bottom: 2px solid #f1c40f;
-            border-radius: 10px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 12px;
             position: relative;
             z-index: 10;
             overflow: hidden;
-            box-shadow: 0 8px 24px rgba(0,0,0,0.95), inset 0 0 40px rgba(0,0,0,0.25);
-            background-color: #050505;
-            background: radial-gradient(circle at center, #141923 0%, #050505 100%);
+            box-shadow: 0 12px 28px rgba(0,0,0,0.65);
+            background-color: #07090d;
+            background: radial-gradient(circle at center, #141923 0%, #07090d 100%);
             cursor: default;
             touch-action: none;
             pointer-events: auto;
-            margin-bottom: 4px;
             transition: background-color 0.3s ease;
         }
 
@@ -280,10 +353,12 @@
             left: 50%;
             transform: translate(-50%, -50%);
             display: none;
-            animation: blinkLaser 0.15s infinite alternate;
             transition: top 0.08s ease-out, left 0.08s ease-out;
         }
-        @keyframes blinkLaser { 0% { opacity: 0.3; transform: translate(-50%, -50%) scale(0.85); } 100% { opacity: 1; transform: translate(-50%, -50%) scale(1.15); } }
+        .laser-red.standoff-pulse {
+            animation: blinkLaser 0.14s infinite alternate;
+        }
+        @keyframes blinkLaser { 0% { opacity: 0.25; transform: translate(-50%, -50%) scale(0.82); } 100% { opacity: 1; transform: translate(-50%, -50%) scale(1.18); } }
 
         .lightning {
             position: absolute;
@@ -314,26 +389,26 @@
         #nmi-overlay {
             display: none;
             position: absolute;
-            top: 10px;
+            top: 44px;
             left: 50%;
             transform: translateX(-50%);
-            background: rgba(0,0,0,0.92);
-            border: 2px solid rgba(46, 204, 113, 0.9);
+            background: rgba(8, 12, 18, 0.94);
+            border: 1px solid rgba(46, 204, 113, 0.85);
+            border-left: 3px solid #2ecc71;
             border-radius: 6px;
-            padding: 6px 12px;
+            padding: 7px 14px;
             text-align: center;
             z-index: 30;
             width: max-content;
-            min-width: 180px;
-            box-shadow: 0 6px 20px rgba(0,0,0,0.9);
-            backdrop-filter: blur(4px);
+            min-width: 190px;
+            box-shadow: 0 10px 28px rgba(0,0,0,0.85);
             pointer-events: none !important;
         }
-        #nmi-overlay.fail { border-color: rgba(231, 76, 60, 0.9); }
-        #nmi-title { font-size: 12px; font-weight: bold; color: #2ecc71; margin: 0 0 2px 0; text-transform: uppercase; letter-spacing: 1px; }
-        #nmi-overlay.fail #nmi-title { color: #e74c3c; }
-        #nmi-details { font-size: 10px; color: #ecf0f1; margin: 0; line-height: 1.3; font-family: 'Courier New', monospace; }
-        .nmi-highlight { font-weight: bold; color: #f1c40f; }
+        #nmi-overlay.fail { border-color: rgba(239, 68, 68, 0.85); border-left-color: #ef4444; }
+        #nmi-title { font-family: 'Chakra Petch', sans-serif; font-size: 13px; font-weight: 700; color: #4ade80; margin: 0 0 2px 0; text-transform: uppercase; letter-spacing: 0.08em; }
+        #nmi-overlay.fail #nmi-title { color: #f87171; }
+        #nmi-details { font-size: 10.5px; color: #e2e8f0; margin: 0; line-height: 1.35; font-family: 'JetBrains Mono', monospace; font-variant-numeric: tabular-nums; }
+        .nmi-highlight { font-weight: 700; color: #FCBE00; }
 
         #subtitle-overlay {
             display: none;
@@ -465,44 +540,169 @@
             height: 100%;
             pointer-events: none;
             z-index: 20;
-            padding: 6px;
+            padding: 10px;
             display: flex;
             flex-direction: column;
-            justify-content: space-between;
+            justify-content: flex-start;
+            gap: 5px;
         }
-        .hud-row { display: flex; justify-content: space-between; width: 100%; }
+        .hud-row { display: flex; justify-content: space-between; align-items: center; width: 100%; gap: 8px; }
 
         .target-label, .dist-label, .spread-label {
-            font-size: 9px;
-            font-weight: bold;
-            padding: 3px 6px;
-            border-radius: 3px;
-            border: 1px solid #222;
-            box-shadow: 0 2px 5px rgba(0,0,0,0.6);
-            background-color: rgba(5,5,5,0.8);
-            letter-spacing: 1px;
+            font-family: 'JetBrains Mono', monospace;
+            font-variant-numeric: tabular-nums;
+            font-size: 10px;
+            font-weight: 700;
+            padding: 4px 8px;
+            border-radius: 4px;
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            background-color: rgba(8, 12, 18, 0.84);
+            letter-spacing: 0.06em;
+            line-height: 1.2;
         }
-        .target-label { color: #f1c40f; border-color: #f1c40f; }
-        .target-label.armed { color: #e74c3c; border-color: #e74c3c; background-color: rgba(231, 76, 60, 0.25); animation: strobe 0.5s infinite alternate; }
-        .dist-label { color: #3498db; border-color: #3498db; }
-        .spread-label { color: #e67e22; border-color: #d35400; font-size: 9px; }
+        .target-label {
+            font-family: 'Chakra Petch', sans-serif;
+            font-size: 11px;
+            color: #FCBE00;
+            border-left: 2.5px solid #FCBE00;
+        }
+        .target-label.armed {
+            color: #f87171;
+            border-color: rgba(239, 68, 68, 0.55);
+            border-left: 2.5px solid #ef4444;
+            background-color: rgba(127, 29, 29, 0.42);
+        }
+        .dist-label {
+            color: #38bdf8;
+            border-right: 2.5px solid #38bdf8;
+        }
+        .spread-label, .tilt-label {
+            color: #fbbf24;
+            border-left: 2.5px solid rgba(251, 191, 36, 0.7);
+            font-size: 9.5px;
+        }
+        .tilt-label {
+            font-family: 'JetBrains Mono', monospace;
+            font-variant-numeric: tabular-nums;
+            font-weight: 700;
+            padding: 4px 8px;
+            border-radius: 4px;
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            border-left: 2.5px solid #64748b;
+            background-color: rgba(8, 12, 18, 0.84);
+            color: #94a3b8;
+            letter-spacing: 0.06em;
+            line-height: 1.2;
+        }
+        .tilt-label.tilted {
+            color: #FCBE00;
+            border-color: rgba(252, 190, 0, 0.45);
+            border-left-color: #FCBE00;
+        }
+        .hud-sub-left {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            flex-wrap: wrap;
+        }
+
+        /* SUBTLE FPS CORNER FRAME */
+        .fps-corner {
+            position: absolute;
+            width: 14px;
+            height: 14px;
+            pointer-events: none;
+            z-index: 15;
+            opacity: 0.42;
+        }
+        .fps-corner.tl { top: 6px; left: 6px; border-top: 1.5px solid #FCBE00; border-left: 1.5px solid #FCBE00; }
+        .fps-corner.tr { top: 6px; right: 6px; border-top: 1.5px solid #FCBE00; border-right: 1.5px solid #FCBE00; }
+        .fps-corner.bl { bottom: 6px; left: 6px; border-bottom: 1.5px solid #FCBE00; border-left: 1.5px solid #FCBE00; }
+        .fps-corner.br { bottom: 6px; right: 6px; border-bottom: 1.5px solid #FCBE00; border-right: 1.5px solid #FCBE00; }
+
+        /* AKTIV UTBILDNINGSÖVNING - FPS OBJECTIVE BAR */
+        #training-objective-bar {
+            display: none;
+            position: absolute;
+            top: 40px;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 118;
+            pointer-events: auto;
+            align-items: center;
+            gap: 10px;
+            max-width: calc(100% - 24px);
+            padding: 7px 11px;
+            border-radius: 6px;
+            background: rgba(8, 12, 18, 0.92);
+            border: 1px solid rgba(252, 190, 0, 0.45);
+            border-left: 3px solid #FCBE00;
+            box-shadow: 0 8px 22px rgba(0, 0, 0, 0.75);
+        }
+        .drill-bar-body {
+            display: flex;
+            flex-direction: column;
+            min-width: 0;
+        }
+        .drill-bar-meta {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-family: 'Chakra Petch', sans-serif;
+            font-size: 10px;
+            font-weight: 700;
+            letter-spacing: 0.06em;
+            text-transform: uppercase;
+            color: #FCBE00;
+        }
+        #drill-bar-step {
+            font-family: 'JetBrains Mono', monospace;
+            font-variant-numeric: tabular-nums;
+            color: #38bdf8;
+        }
+        #drill-bar-text {
+            font-size: 11.5px;
+            font-weight: 600;
+            color: #f8fafc;
+            line-height: 1.25;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        #btn-stop-drill {
+            flex-shrink: 0;
+            background: rgba(255, 255, 255, 0.08);
+            border: 1px solid rgba(255, 255, 255, 0.16);
+            color: #cbd5e1;
+            border-radius: 5px;
+            padding: 4px 8px;
+            font-family: inherit;
+            font-size: 10.5px;
+            font-weight: 700;
+            cursor: pointer;
+        }
+        #btn-stop-drill:hover {
+            background: rgba(239, 68, 68, 0.25);
+            border-color: rgba(239, 68, 68, 0.5);
+            color: #ffffff;
+        }
 
         .warning-badge {
-            font-size: 9px;
-            font-weight: bold;
-            padding: 3px 6px;
-            border-radius: 3px;
-            border: 1px solid #f1c40f;
-            background-color: rgba(241, 196, 15, 0.25);
-            color: #f1c40f;
-            letter-spacing: 1px;
+            font-family: 'Chakra Petch', sans-serif;
+            font-size: 10px;
+            font-weight: 700;
+            padding: 3px 8px;
+            border-radius: 4px;
+            border: 1px solid rgba(252, 190, 0, 0.65);
+            background-color: rgba(252, 190, 0, 0.16);
+            color: #FCBE00;
+            letter-spacing: 0.06em;
             text-transform: uppercase;
-            box-shadow: 0 0 8px rgba(241, 196, 15, 0.4);
             animation: pulseWarn 1.8s infinite alternate;
         }
         @keyframes pulseWarn {
-            0% { opacity: 0.8; }
-            100% { opacity: 1; box-shadow: 0 0 12px rgba(241, 196, 15, 0.8); }
+            0% { opacity: 0.82; }
+            100% { opacity: 1; }
         }
 
         .place-hint {
@@ -543,19 +743,19 @@
 
         /* TASER 7 HÅRDVARUKROPP (Mörk ovandel + Taser-gul underdel #FCBE00 med subtilt prickmönster) */
         .taser-device {
-            width: min(305px, 94vw);
+            width: min(360px, 100%);
             background-color: #FCBE00;
-            border-radius: 32px 32px 8px 8px;
-            box-shadow: 0 10px 24px rgba(0,0,0,0.9), inset 0 3px 10px rgba(255,255,255,0.12);
+            border-radius: 26px 26px 8px 8px;
+            box-shadow: 0 10px 24px rgba(0,0,0,0.75), inset 0 2px 8px rgba(255,255,255,0.12);
             position: relative;
-            padding-bottom: 10px;
-            border: 2px solid #111;
+            padding-bottom: 8px;
+            border: 1.5px solid #111;
             z-index: 102;
             pointer-events: auto;
             background-image:
                 linear-gradient(to bottom, #2b2e35 0%, #1b1d22 42%, rgba(252, 190, 0, 0) 42%, rgba(252, 190, 0, 0) 100%),
-                radial-gradient(rgba(17, 17, 17, 0.24) 1.3px, transparent 1.3px),
-                radial-gradient(rgba(17, 17, 17, 0.24) 1.3px, transparent 1.3px);
+                radial-gradient(rgba(17, 17, 17, 0.22) 1.3px, transparent 1.3px),
+                radial-gradient(rgba(17, 17, 17, 0.22) 1.3px, transparent 1.3px);
             background-position: 0 0, 0 0, 6px 6px;
             background-size: 100% 100%, 12px 12px, 12px 12px;
             background-repeat: no-repeat, repeat, repeat;
@@ -695,29 +895,108 @@
                         linear-gradient(to bottom right, transparent calc(50% - 2px), #ffff00 calc(50% - 1px), #ffff00 calc(50% + 1px), transparent calc(50% + 2px));
         }
 
-        .icon-battery-wrap { display: flex; flex-direction: column; align-items: center; margin-bottom: 5px; }
+        .icon-battery-wrap { display: flex; flex-direction: column; align-items: center; margin-bottom: 3px; }
         .batt-nub { width: 7px; height: 3px; background-color: transparent; }
-        .batt-body { width: 13px; height: 23px; border: 2px solid rgba(255,255,255,0.15); box-sizing: border-box; border-radius: 1px; }
+        .batt-body {
+            width: 14px;
+            height: 24px;
+            border: 1.5px solid rgba(255,255,255,0.22);
+            box-sizing: border-box;
+            border-radius: 1.5px;
+            padding: 1.5px;
+            display: flex;
+            flex-direction: column-reverse;
+            justify-content: space-between;
+            gap: 1px;
+        }
+        .batt-seg { width: 100%; height: 3px; background-color: rgba(255,255,255,0.12); border-radius: 0.5px; }
         .icon-battery-wrap.full .batt-nub { background-color: #ffff00; }
-        .icon-battery-wrap.full .batt-body { background-color: #ffff00; border-color: #ffff00; }
+        .icon-battery-wrap.full .batt-body { border-color: #ffff00; background: transparent; }
+        .icon-battery-wrap.full .batt-seg.lit { background-color: #ffff00; }
+        .batt-pct { font-size: 7px; font-weight: 800; color: #ffff00; line-height: 1; margin-top: 2px; letter-spacing: 0.2px; }
+        .cid-angle-tag { font-size: 7.5px; font-weight: 800; color: rgba(255,255,0,0.75); line-height: 1; margin-top: 1px; }
+        .cid-angle-tag.active { color: #ffff00; text-shadow: 0 0 4px rgba(255,255,0,0.65); }
+        .cid-cycle-sub { font-size: 8px; font-weight: 800; letter-spacing: 0.4px; margin-top: 1px; display: block; opacity: 0.92; }
+        .cid-sync-msg { font-family: 'JetBrains Mono', monospace; font-size: 10.5px; font-weight: 700; letter-spacing: 0.04em; color: #FCBE00; }
+        .cid-extended { color: #ff5252 !important; text-shadow: 0 0 8px rgba(255,82,82,0.7); }
 
-        /* Inverterat batteri i Funktionskontroll */
+        /* Inverterat batteri & text i Funktionskontroll */
         .oled-inverted .batt-body,
         .funk-mode .batt-body,
         .inverted .batt-body {
-            border-color: rgba(0,0,0,0.35) !important;
+            border-color: #050505 !important;
         }
         .oled-inverted .icon-battery-wrap.full .batt-nub,
         .funk-mode .icon-battery-wrap.full .batt-nub,
-        .inverted .icon-battery-wrap.full .batt-nub {
+        .inverted .icon-battery-wrap.full .batt-nub,
+        .oled-inverted .icon-battery-wrap.full .batt-seg.lit,
+        .funk-mode .icon-battery-wrap.full .batt-seg.lit,
+        .inverted .icon-battery-wrap.full .batt-seg.lit {
             background-color: #050505 !important;
         }
-        .oled-inverted .icon-battery-wrap.full .batt-body,
-        .funk-mode .icon-battery-wrap.full .batt-body,
-        .inverted .icon-battery-wrap.full .batt-body {
-            background-color: #050505 !important;
-            border-color: #050505 !important;
+        .oled-inverted .batt-seg:not(.lit),
+        .funk-mode .batt-seg:not(.lit),
+        .inverted .batt-seg:not(.lit) {
+            background-color: rgba(0,0,0,0.18) !important;
         }
+        .oled-inverted .batt-pct,
+        .funk-mode .batt-pct,
+        .inverted .batt-pct,
+        .oled-inverted .cid-angle-tag,
+        .funk-mode .cid-angle-tag,
+        .inverted .cid-angle-tag {
+            color: #050505 !important;
+            text-shadow: none !important;
+        }
+
+        /* TASER 7 Evidence-style Firing Log Modal */
+        .firing-log-summary {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 6px;
+            margin: 8px 0 10px 0;
+        }
+        .fl-stat {
+            background: rgba(15, 23, 42, 0.85);
+            border: 1px solid rgba(255,255,255,0.12);
+            border-radius: 6px;
+            padding: 6px 4px;
+            text-align: center;
+        }
+        .fl-stat-val { font-size: 13px; font-weight: 800; color: #facc15; display: block; }
+        .fl-stat-lbl { font-size: 8.5px; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.4px; }
+        .firing-log-list {
+            max-height: 230px;
+            overflow-y: auto;
+            background: rgba(2, 6, 23, 0.85);
+            border: 1px solid rgba(255,255,255,0.12);
+            border-radius: 6px;
+            padding: 6px;
+            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+            font-size: 10px;
+            text-align: left;
+        }
+        .firing-log-row {
+            display: flex;
+            align-items: baseline;
+            justify-content: space-between;
+            gap: 6px;
+            padding: 4px 3px;
+            border-bottom: 1px solid rgba(255,255,255,0.06);
+        }
+        .firing-log-row:last-child { border-bottom: none; }
+        .fl-time { color: #64748b; white-space: nowrap; font-size: 9px; }
+        .fl-desc { color: #e2e8f0; flex: 1; }
+        .fl-badge {
+            font-size: 8px;
+            font-weight: 800;
+            padding: 1px 5px;
+            border-radius: 3px;
+            white-space: nowrap;
+        }
+        .fl-badge.closed { background: rgba(34, 197, 94, 0.2); color: #4ade80; border: 1px solid rgba(34,197,94,0.45); }
+        .fl-badge.open { background: rgba(250, 204, 21, 0.18); color: #fde047; border: 1px solid rgba(250,204,21,0.45); }
+        .fl-badge.cross { background: rgba(56, 189, 248, 0.22); color: #7dd3fc; border: 1px solid rgba(56,189,248,0.55); }
 
         .active-line { width: 26px; height: 3.5px; background-color: transparent; border-radius: 2px; }
         .active-line.show { background-color: #ffff00; box-shadow: 0 0 6px rgba(255, 255, 0, 0.9); }
@@ -801,16 +1080,16 @@
         .safety-switch.unsafe::after { left: 38px; }
         .safety-label { text-align: center; font-weight: bold; margin-top: 4px; color: #111; font-size: 11px; letter-spacing: 1px; text-transform: uppercase; pointer-events: none; }
 
-        /* KONTROLLPANEL (TUM-ZON FÖR STÅENDE GREPP - TASER 7 POLYMER-CHASSI) */
+        /* KONTROLLPANEL (REN, MODULÄR TASER 7 KONSOL) */
         .sim-controls {
-            width: min(295px, 92vw);
-            background: linear-gradient(180deg, #1e2229 0%, #131519 100%);
-            padding: 16px 8px 10px 8px;
+            width: min(360px, 100%);
+            background: #12161d;
+            padding: 12px 12px 10px 12px;
             border-radius: 0 0 16px 16px;
-            box-shadow: 0 14px 30px rgba(0,0,0,0.9), inset 0 1px 0 rgba(255,255,255,0.08);
-            margin-top: -14px;
-            border: 2px solid #2c313a;
-            border-top: 1px solid #101215;
+            box-shadow: 0 12px 28px rgba(0,0,0,0.7);
+            margin-top: -10px;
+            border: 1px solid rgba(255, 255, 255, 0.09);
+            border-top: 1px solid rgba(0, 0, 0, 0.7);
             position: relative;
             z-index: 1010;
             pointer-events: auto;
@@ -820,181 +1099,365 @@
             touch-action: manipulation;
         }
 
+        .mobile-status-strip {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            font-size: 11px;
+            font-weight: 600;
+            color: #94a3b8;
+            padding: 2px 4px 8px 4px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+            margin-bottom: 8px;
+            flex-wrap: wrap;
+        }
+        .status-inline {
+            color: #f87171;
+            white-space: nowrap;
+        }
+        .status-inline.ok { color: #4ade80; }
+        .status-inline.stealth { color: #c084fc; }
+        .status-dot-sep { color: #475569; }
+
+        /* PRIMÄR HUVUDRAD (AVFYRA + ANGREPP) */
+        .primary-action-row {
+            display: grid;
+            grid-template-columns: 1.45fr 1fr;
+            gap: 8px;
+            margin-bottom: 8px;
+        }
+
+        /* SEGMENTERADE FLIKAR (VAPEN / UTBILDNING / VERKTYG / LOGG) */
+        .deck-tabs {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 3px;
+            background: #0a0d12;
+            padding: 3px;
+            border-radius: 9px;
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            margin-bottom: 10px;
+        }
+        .deck-tab-btn {
+            background: transparent;
+            color: #94a3b8;
+            border: none;
+            border-bottom: 2px solid transparent;
+            border-radius: 6px;
+            padding: 7px 3px;
+            min-height: 36px;
+            font-family: 'Chakra Petch', 'Plus Jakarta Sans', sans-serif;
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 0.03em;
+            text-transform: uppercase;
+            cursor: pointer;
+            white-space: nowrap;
+            transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+        }
+        .deck-tab-btn.active {
+            background: #1a212d;
+            color: #f8fafc;
+            border-bottom-color: #FCBE00;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+        }
+        .deck-panel { display: none; }
+        .deck-panel.active { display: block; }
+
+        /* GUIDADE AXON TASER 7 UTBILDNINGSÖVNINGAR */
+        .training-header-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 7px;
+            padding: 0 2px;
+        }
+        .training-header-title {
+            font-family: 'Chakra Petch', sans-serif;
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 0.06em;
+            text-transform: uppercase;
+            color: #cbd5e1;
+        }
+        #training-progress-count {
+            font-family: 'JetBrains Mono', monospace;
+            font-variant-numeric: tabular-nums;
+            font-size: 10.5px;
+            font-weight: 700;
+            color: #FCBE00;
+        }
+        .training-drill-list {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            max-height: 230px;
+            overflow-y: auto;
+            padding-right: 2px;
+        }
+        .drill-card {
+            width: 100%;
+            text-align: left;
+            background: #151a22;
+            border: 1px solid rgba(255, 255, 255, 0.09);
+            border-left: 3px solid #334155;
+            border-radius: 8px;
+            padding: 8px 10px;
+            cursor: pointer;
+            font-family: inherit;
+            color: #e2e8f0;
+            transition: background 0.14s ease, border-color 0.14s ease;
+        }
+        .drill-card:hover {
+            background: #1c232e;
+            border-color: rgba(255, 255, 255, 0.18);
+        }
+        .drill-card.active {
+            background: rgba(252, 190, 0, 0.10);
+            border-color: rgba(252, 190, 0, 0.55);
+            border-left-color: #FCBE00;
+        }
+        .drill-card.completed {
+            border-left-color: #22c55e;
+        }
+        .drill-card-top {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            margin-bottom: 2px;
+        }
+        .drill-card-title {
+            font-size: 11.5px;
+            font-weight: 700;
+            color: #f8fafc;
+        }
+        .drill-card-state {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 10px;
+            font-weight: 700;
+            color: #94a3b8;
+            white-space: nowrap;
+        }
+        .drill-card.active .drill-card-state { color: #FCBE00; }
+        .drill-card.completed .drill-card-state { color: #4ade80; }
+        .drill-card-desc {
+            font-size: 10.5px;
+            color: #94a3b8;
+            line-height: 1.3;
+        }
+
+        /* VAPENVINKEL (TILT) REGELVERK I VERKTYG */
+        .tilt-control-card {
+            background: #141922;
+            border: 1px solid rgba(255, 255, 255, 0.09);
+            border-radius: 9px;
+            padding: 8px 10px;
+            margin-bottom: 7px;
+        }
+        .tilt-control-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 6px;
+        }
+        .tilt-control-title {
+            font-family: 'Chakra Petch', sans-serif;
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 0.05em;
+            text-transform: uppercase;
+            color: #cbd5e1;
+        }
+        #tilt-val-label {
+            font-family: 'JetBrains Mono', monospace;
+            font-variant-numeric: tabular-nums;
+            font-size: 11px;
+            font-weight: 700;
+            color: #FCBE00;
+        }
+        #tilt-slider {
+            width: 100%;
+            accent-color: #FCBE00;
+            cursor: pointer;
+            margin: 0 0 7px 0;
+        }
+        .tilt-preset-row {
+            display: grid;
+            grid-template-columns: repeat(5, 1fr);
+            gap: 4px;
+        }
+        .tilt-preset-btn {
+            background: #1b2230;
+            color: #cbd5e1;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 6px;
+            padding: 5px 2px;
+            min-height: 30px;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 10px;
+            font-weight: 700;
+            cursor: pointer;
+            transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+        }
+        .tilt-preset-btn:hover {
+            background: #242d3e;
+            color: #ffffff;
+        }
+        .tilt-preset-btn.active {
+            background: rgba(252, 190, 0, 0.18);
+            border-color: #FCBE00;
+            color: #FCBE00;
+        }
+
         button.action-btn,
         .btn {
             width: 100%;
             display: inline-flex;
             align-items: center;
             justify-content: center;
-            gap: 4px;
-            background: linear-gradient(180deg, #323844 0%, #1d2027 65%, #15171c 100%);
-            color: #eef2f6;
-            border: 1px solid #0d0f13;
-            border-top: 1px solid rgba(255,255,255,0.2);
-            border-bottom: 1px solid rgba(0,0,0,0.8);
-            padding: 8px 6px;
-            margin-bottom: 4px;
-            border-radius: 7px;
+            gap: 5px;
+            background: #1b2029;
+            color: #e5eaf2;
+            border: 1px solid rgba(255, 255, 255, 0.09);
+            padding: 9px 10px;
+            margin-bottom: 0;
+            border-radius: 9px;
             cursor: pointer;
-            font-weight: 800;
-            font-size: 9.5px;
+            font-family: inherit;
+            font-weight: 600;
+            font-size: 12px;
             line-height: 1.15;
             text-align: center;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
             touch-action: manipulation;
-            transition: transform 0.07s ease, box-shadow 0.07s ease, background 0.12s ease, filter 0.12s ease;
-            box-shadow: 0 3px 0 #090a0d, 0 5px 10px rgba(0,0,0,0.6), inset 0 1px 0 rgba(255,255,255,0.16), inset 0 -1px 0 rgba(0,0,0,0.45);
-            text-transform: uppercase;
-            letter-spacing: 0.75px;
-            min-height: 39px;
+            transition: transform 0.1s cubic-bezier(0.16, 1, 0.3, 1), background 0.15s ease, border-color 0.15s ease;
+            min-height: 44px;
             user-select: none;
             -webkit-user-select: none;
             -webkit-tap-highlight-color: transparent;
+        }
+        button.action-btn:hover,
+        .btn:hover {
+            background: #232a36;
+            border-color: rgba(255, 255, 255, 0.16);
         }
         button.action-btn:active,
         button.action-btn.active-press,
         .btn:active,
         .btn.active-press {
-            transform: translateY(2px) !important;
-            box-shadow: 0 1px 0 #090a0d, inset 0 2px 5px rgba(0,0,0,0.8) !important;
-            background: linear-gradient(180deg, #17191f 0%, #242932 100%) !important;
+            transform: scale(0.98) !important;
+            background: #141820 !important;
         }
 
         .btn-grid-compact {
             display: grid;
-            grid-template-columns: 1fr 1fr 1fr;
-            gap: 6px;
-            margin-bottom: 6px;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 7px;
+            margin-bottom: 7px;
+        }
+        .btn-grid-two {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 7px;
+            margin-bottom: 7px;
         }
         .btn-grid-compact .action-btn,
-        .btn-grid-compact .btn { margin-bottom: 0; }
+        .btn-grid-compact .btn,
+        .btn-grid-two .action-btn { margin-bottom: 0; }
 
-        /* PRIMÄR AVFYRA-KNAPP (STOR, ERGONOMISK TUMKNAPP) */
+        /* PRIMÄR AVFYRA-KNAPP (10% ACCENTBUDGET) */
         .btn-trigger {
-            background: linear-gradient(180deg, #e53935 0%, #c62828 52%, #8e1515 100%) !important;
-            border: 1px solid #5a0e0e !important;
-            border-top: 1px solid rgba(255,255,255,0.38) !important;
+            background: linear-gradient(180deg, #dc2626 0%, #b91c1c 100%) !important;
+            border: 1px solid rgba(255, 255, 255, 0.18) !important;
             color: #ffffff !important;
-            font-size: 13px !important;
-            font-weight: 900 !important;
-            padding: 12px 8px !important;
-            text-transform: uppercase;
-            box-shadow: 0 4px 0 #420808, 0 7px 14px rgba(0,0,0,0.68), inset 0 1px 0 rgba(255,255,255,0.32), inset 0 -2px 0 rgba(0,0,0,0.45) !important;
-            margin-top: 4px !important;
-            margin-bottom: 6px !important;
+            font-size: 14px !important;
+            font-weight: 800 !important;
+            padding: 12px 10px !important;
+            box-shadow: 0 4px 14px rgba(220, 38, 38, 0.35) !important;
             width: 100%;
             min-height: 48px;
-            letter-spacing: 1.5px;
-            text-shadow: 0 -1px 2px rgba(0,0,0,0.85);
+            letter-spacing: 0.04em;
+        }
+        .btn-trigger:hover {
+            background: linear-gradient(180deg, #ef4444 0%, #dc2626 100%) !important;
         }
         .btn-trigger:active,
         .btn-trigger.active-press {
-            box-shadow: 0 1px 0 #420808, inset 0 3px 6px rgba(0,0,0,0.85) !important;
-            transform: translateY(3px) !important;
-            background: linear-gradient(180deg, #8e1515 0%, #b71c1c 100%) !important;
+            transform: scale(0.98) !important;
+            background: #991b1b !important;
+        }
+
+        .btn-scenario {
+            background: #221c18 !important;
+            border: 1px solid rgba(245, 158, 11, 0.35) !important;
+            color: #fbbf24 !important;
+            font-weight: 700 !important;
+            min-height: 48px;
+        }
+        .btn-scenario.active-attack {
+            background: #b91c1c !important;
+            border-color: #f87171 !important;
+            color: #ffffff !important;
         }
 
         .btn-warn {
-            background: linear-gradient(180deg, #3c3420 0%, #262114 100%) !important;
-            border: 1px solid #6b5614 !important;
-            border-top: 1px solid rgba(252, 190, 0, 0.4) !important;
-            color: #FCBE00 !important;
-            box-shadow: 0 3px 0 #0b0d10, 0 4px 8px rgba(0,0,0,0.55), inset 0 1px 0 rgba(252, 190, 0, 0.22) !important;
+            color: #e2e8f0 !important;
+            border-color: rgba(255, 255, 255, 0.14) !important;
         }
         .btn-warn.active-funk {
-            background: linear-gradient(180deg, #ffd23f 0%, #FCBE00 55%, #d49b00 100%) !important;
-            border: 1.5px solid #050505 !important;
-            color: #050505 !important;
-            text-shadow: none !important;
-            box-shadow: 0 3px 0 #8c6500, 0 0 14px rgba(252, 190, 0, 0.7), inset 0 1px 0 rgba(255,255,255,0.5) !important;
+            background: #232a36 !important;
+            border-color: rgba(250, 204, 21, 0.6) !important;
+            color: #f8fafc !important;
+            font-weight: 700 !important;
         }
         .btn-reset {
-            background: linear-gradient(180deg, #d9822b 0%, #b35c00 60%, #803f00 100%) !important;
-            border: 1px solid #522900 !important;
-            border-top: 1px solid rgba(255,255,255,0.3) !important;
-            color: #ffffff !important;
-            text-shadow: 0 1px 2px rgba(0,0,0,0.75);
-            box-shadow: 0 3px 0 #3a1c00, 0 4px 8px rgba(0,0,0,0.55), inset 0 1px 0 rgba(255,255,255,0.22) !important;
+            color: #fdba74 !important;
+            border-color: rgba(251, 146, 60, 0.25) !important;
         }
-        .btn-reset:active,
-        .btn-reset.active-press {
-            background: linear-gradient(180deg, #803f00 0%, #b35c00 100%) !important;
-            box-shadow: 0 1px 0 #3a1c00, inset 0 2px 5px rgba(0,0,0,0.8) !important;
+        .btn-webxr {
+            color: #7dd3fc !important;
+            border-color: rgba(56, 189, 248, 0.3) !important;
+            background: rgba(14, 165, 233, 0.1) !important;
         }
-        .btn-info {
-            background: linear-gradient(180deg, #243342 0%, #18222c 100%) !important;
-            border-color: #0f171e !important;
-            color: #9ac2e8 !important;
+        #btn-battery.loaded-ok,
+        #btn-cassette.loaded-ok {
+            background: rgba(34, 197, 94, 0.16) !important;
+            border-color: #22c55e !important;
+            color: #86efac !important;
+            font-weight: 700 !important;
         }
-        .btn-switch-role {
-            background: linear-gradient(180deg, #3a3114 0%, #241e0b 100%) !important;
-            border-color: rgba(241, 196, 15, 0.55) !important;
-            color: #f1c40f !important;
+        .btn-info, .btn-switch-role, .btn-clothing, .btn-voice, .btn-gyro {
+            background: #1b2029 !important;
+            color: #dce3ee !important;
         }
-        .btn-clothing {
-            background: linear-gradient(180deg, #3a2b48 0%, #251b2e 100%) !important;
-            border-color: #17111c !important;
-            color: #d2a8f0 !important;
-        }
-        .btn-voice {
-            background: linear-gradient(180deg, #1d3e38 0%, #122824 100%) !important;
-            border-color: #0b1a17 !important;
-            color: #79d7c4 !important;
-        }
-        .btn-voice.listening {
-            background: linear-gradient(180deg, #27ae60 0%, #1e8449 100%) !important;
-            border-color: #145a32 !important;
-            color: #ffffff !important;
-            box-shadow: 0 0 10px rgba(46, 204, 113, 0.7), 0 3px 0 #0e3e22 !important;
-        }
-        .btn-gyro {
-            background: linear-gradient(180deg, #2f343e 0%, #1e2127 100%) !important;
-        }
+        .btn-voice.listening,
         .btn-gyro.active-gyro {
-            background: linear-gradient(180deg, #27ae60 0%, #1e8449 100%) !important;
-            border-color: #145a32 !important;
+            background: #15803d !important;
+            border-color: #22c55e !important;
             color: #ffffff !important;
-            box-shadow: 0 0 10px rgba(46, 204, 113, 0.7), 0 3px 0 #0e3e22 !important;
         }
         .btn-cmd {
             background: #14171a !important;
-            font-size: 8px !important;
-            padding: 4px 2px !important;
-            border-color: #22262c !important;
-            color: #bdc3c7 !important;
-            min-height: 28px !important;
+            font-size: 11px !important;
+            padding: 6px 8px !important;
+            min-height: 36px !important;
         }
-        .btn-cmd:active, .btn-cmd.active-press { color: #f1c40f !important; border-color: #f1c40f !important; }
-
-        .status-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin-bottom: 6px; }
-        .status-box {
-            background: #08090b;
-            padding: 6px 4px;
-            text-align: center;
-            border-radius: 4px;
-            font-size: 9px;
-            font-weight: 800;
-            border: 1px solid rgba(231, 76, 60, 0.5);
-            color: #e74c3c;
-            letter-spacing: 0.8px;
-            text-transform: uppercase;
-            box-shadow: inset 0 1px 3px rgba(0,0,0,0.8), 0 1px 0 rgba(255,255,255,0.05);
-        }
-        .status-box.ok { border-color: rgba(46, 204, 113, 0.5); color: #2ecc71; }
-        .status-box.stealth { border-color: rgba(155, 89, 182, 0.5); color: #9b59b6; grid-column: span 2; }
 
         .btn-kontaktstot {
-            background: linear-gradient(180deg, #e67e22 0%, #d35400 50%, #a04000 100%) !important;
-            border: 1px solid #6e2c00 !important;
-            border-top: 1px solid rgba(255,255,255,0.3) !important;
+            background: #c2410c !important;
+            border: 1px solid rgba(255,255,255,0.2) !important;
             color: #ffffff !important;
-            font-size: 11px !important;
-            font-weight: 800 !important;
-            padding: 8px !important;
+            font-size: 12px !important;
+            font-weight: 700 !important;
+            padding: 10px !important;
             display: none;
-            box-shadow: 0 3px 0 #562300, 0 5px 10px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.25) !important;
-            margin-bottom: 6px !important;
+            margin-bottom: 8px !important;
             width: 100%;
-            min-height: 40px;
+            min-height: 44px;
         }
         .btn-kontaktstot:active,
         .btn-kontaktstot.active-press {
@@ -1002,36 +1465,39 @@
             transform: translateY(2px) !important;
         }
 
-        /* TAKTISK SCENARIO / PROCEDUR-KNAPP */
+        /* TAKTISK SCENARIO / ANGREPP-KNAPP (REN FPS-STIL) */
         .btn-scenario {
-            background: linear-gradient(180deg, #d35400 0%, #b94a00 50%, #873600 100%) !important;
-            border: 1px solid #e67e22 !important;
-            border-top: 1px solid rgba(255,255,255,0.3) !important;
-            color: #ffffff !important;
-            font-size: 11px !important;
-            font-weight: 800 !important;
-            letter-spacing: 1px;
+            background: #231a12 !important;
+            border: 1px solid rgba(252, 190, 0, 0.42) !important;
+            color: #FCBE00 !important;
+            font-family: 'Chakra Petch', 'Plus Jakarta Sans', sans-serif !important;
+            font-size: 12.5px !important;
+            font-weight: 700 !important;
+            letter-spacing: 0.05em;
             padding: 10px 8px !important;
             width: 100%;
-            min-height: 42px;
-            margin-bottom: 6px !important;
-            box-shadow: 0 3px 0 #562300, 0 5px 10px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.25);
+            min-height: 48px;
+            margin-bottom: 0 !important;
             text-transform: uppercase;
-            transition: all 0.15s ease;
+            transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+        }
+        .btn-scenario:hover {
+            background: #2e2216 !important;
+            border-color: rgba(252, 190, 0, 0.7) !important;
         }
         .btn-scenario:active,
         .btn-scenario.active-press {
-            box-shadow: 0 1px 0 #562300, inset 0 2px 5px rgba(0,0,0,0.8) !important;
-            transform: translateY(2px);
+            transform: scale(0.98) !important;
         }
         .btn-scenario.active-attack {
-            background: linear-gradient(180deg, #c0392b 0%, #922b21 100%) !important;
-            border-color: #e74c3c !important;
+            background: linear-gradient(180deg, #dc2626 0%, #991b1b 100%) !important;
+            border-color: #f87171 !important;
+            color: #ffffff !important;
             animation: pulseAttack 1.2s infinite alternate;
         }
         @keyframes pulseAttack {
-            0% { box-shadow: 0 0 8px rgba(231, 76, 60, 0.4), 0 3px 0 #4a150e; }
-            100% { box-shadow: 0 0 18px rgba(231, 76, 60, 0.9), 0 3px 0 #4a150e; }
+            0% { box-shadow: 0 0 8px rgba(239, 68, 68, 0.4); }
+            100% { box-shadow: 0 0 18px rgba(239, 68, 68, 0.85); }
         }
 
         .log-box {
@@ -1271,7 +1737,23 @@
             pointer-events: none !important;
         }
 
-        /* ÖVRE HALVAN: VIEWPORT & THREE-CANVAS TVINGAS TILL 100% TRANSPARENS OCH HELSKÄRM */
+        /* BRYT STACKING CONTEXT FÖR .simulator-wrapper I AR/WEBXR SÅ #main-container ALLTID LIGGER ÖVERST I ROOT */
+        body[data-app-mode="live-ai"] .simulator-wrapper,
+        body[data-app-mode="webxr-placing"] .simulator-wrapper,
+        body[data-app-mode="webxr-combat"] .simulator-wrapper,
+        body.ar-active .simulator-wrapper,
+        body.webxr-mode .simulator-wrapper,
+        body.live-ai-active .simulator-wrapper,
+        body.live-ar-active .simulator-wrapper {
+            position: static !important;
+            z-index: auto !important;
+            pointer-events: none !important;
+        }
+
+        /* ÖVRE HALVAN: VIEWPORT & THREE-CANVAS TVINGAS TILL 100% TRANSPARENS OCH HELSKÄRM (BLOCKERAR ALDRIG KNAPPAR) */
+        body[data-app-mode="live-ai"] #viewport,
+        body[data-app-mode="webxr-placing"] #viewport,
+        body[data-app-mode="webxr-combat"] #viewport,
         body.ar-active .viewport,
         body.webxr-mode .viewport,
         body.live-ai-active .viewport,
@@ -1298,6 +1780,13 @@
             padding: 0 !important;
             z-index: 20 !important;
             outline: none !important;
+            pointer-events: none !important;
+        }
+
+        /* I aktivt placeringsläge tillåts skärmtryck på #viewport för att fastställa golvposition */
+        body.xr-placing #viewport,
+        body.xr-placing .viewport {
+            pointer-events: auto !important;
         }
 
         /* Standard 3D-läge: Canvas fyller exakt containern (43% höjd) och blockerar aldrig klick */
@@ -1375,6 +1864,9 @@
         body.live-ar-active .hud-overlay {
             pointer-events: none !important;
             z-index: 15 !important;
+            padding-top: calc(env(safe-area-inset-top, 8px) + 46px) !important;
+            padding-left: 10px !important;
+            padding-right: 10px !important;
         }
 
         body.ar-active .main-container,
@@ -1442,6 +1934,10 @@
         body.ar-combat-mode .warning-btn-wrapper,
         body.webxr-mode .warning-btn,
         body.ar-combat-mode .warning-btn,
+        body.webxr-mode #warn-left,
+        body.ar-combat-mode #warn-left,
+        body.webxr-mode #warn-right,
+        body.ar-combat-mode #warn-right,
         body.webxr-mode .sim-controls,
         body.ar-combat-mode .sim-controls,
         body.webxr-mode #standard-controls,
@@ -1449,8 +1945,37 @@
         body.webxr-mode .sim-controls .btn,
         body.ar-combat-mode .sim-controls .btn,
         body.webxr-mode .sim-controls .action-btn,
-        body.ar-combat-mode .sim-controls .action-btn {
+        body.ar-combat-mode .sim-controls .action-btn,
+        body.webxr-mode #btn-trigger,
+        body.ar-combat-mode #btn-trigger,
+        body.webxr-mode #btn-cassette,
+        body.ar-combat-mode #btn-cassette,
+        body.webxr-mode #btn-battery,
+        body.ar-combat-mode #btn-battery,
+        body.webxr-mode #btn-warn,
+        body.ar-combat-mode #btn-warn,
+        body.webxr-mode #btn-reset,
+        body.ar-combat-mode #btn-reset,
+        body.webxr-mode #btn-voice,
+        body.ar-combat-mode #btn-voice,
+        body.webxr-mode #btn-xr-move-target,
+        body.ar-combat-mode #btn-xr-move-target,
+        body.webxr-mode #btn-xr-exit,
+        body.ar-combat-mode #btn-xr-exit {
             pointer-events: auto !important;
+            touch-action: manipulation !important;
+        }
+
+        body.webxr-mode #safety-switch,
+        body.ar-combat-mode #safety-switch,
+        body.webxr-mode .warning-btn,
+        body.ar-combat-mode .warning-btn,
+        body.webxr-mode .sim-controls .btn,
+        body.ar-combat-mode .sim-controls .btn,
+        body.webxr-mode .sim-controls .action-btn,
+        body.ar-combat-mode .sim-controls .action-btn {
+            position: relative !important;
+            z-index: 10006 !important;
         }
 
         body.ar-combat-mode #normal-xr-row,
@@ -1591,8 +2116,8 @@
             background-repeat: no-repeat, repeat, repeat !important;
             border: 2px solid rgba(252, 190, 0, 0.82) !important;
             box-shadow: 0 8px 24px rgba(0,0,0,0.55), inset 0 2px 8px rgba(255,255,255,0.16) !important;
-            backdrop-filter: blur(3px) !important;
-            -webkit-backdrop-filter: blur(3px) !important;
+            backdrop-filter: none !important;
+            -webkit-backdrop-filter: none !important;
         }
 
         body.ar-combat-mode .display-bezel,
@@ -1600,10 +2125,10 @@
             margin: 4px auto 5px auto !important;
             width: 152px !important;
             height: 48px !important;
-            background-color: rgba(16, 18, 22, 0.84) !important;
+            background-color: rgba(16, 18, 22, 0.88) !important;
             border-color: rgba(0, 0, 0, 0.85) !important;
-            backdrop-filter: blur(2px) !important;
-            -webkit-backdrop-filter: blur(2px) !important;
+            backdrop-filter: none !important;
+            -webkit-backdrop-filter: none !important;
         }
 
         body.ar-combat-mode .display-screen,
@@ -1654,9 +2179,9 @@
             width: min(290px, 90vw) !important;
             position: relative !important;
             z-index: 1010 !important;
-            background: linear-gradient(180deg, rgba(24, 27, 33, 0.86) 0%, rgba(13, 15, 19, 0.92) 100%) !important;
-            backdrop-filter: blur(4px) !important;
-            -webkit-backdrop-filter: blur(4px) !important;
+            background: linear-gradient(180deg, rgba(24, 27, 33, 0.9) 0%, rgba(13, 15, 19, 0.95) 100%) !important;
+            backdrop-filter: none !important;
+            -webkit-backdrop-filter: none !important;
             border: 1.5px solid rgba(252, 190, 0, 0.52) !important;
             border-bottom: none !important;
             border-radius: 16px 16px 0 0 !important;
@@ -1951,68 +2476,9 @@
             font-weight: 800 !important;
         }
 
-        /* FUNKTIONSKONTROLL-LÄGE: TYDLIG TASER-GUL BAKGRUND (#FCBE00) I BÅDE STANDARD- OCH WEBXR-LÄGE */
+        /* FUNKTIONSKONTROLL-LÄGE: Endast #taser-display (OLED-skärmen med ikoner) blir gul; övrig UI behåller normala färger */
         #funk-status-pill {
-            display: none;
-            position: fixed;
-            top: 12px;
-            left: 50%;
-            transform: translateX(-50%);
-            z-index: 9996;
-            pointer-events: none;
-            background: #FCBE00;
-            color: #050505;
-            border: 2px solid #050505;
-            border-radius: 7px;
-            padding: 5px 12px;
-            font-size: 10px;
-            font-weight: 900;
-            letter-spacing: 0.9px;
-            text-transform: uppercase;
-            box-shadow: 0 4px 16px rgba(252, 190, 0, 0.55);
-            white-space: nowrap;
-        }
-        body.function-check-active #funk-status-pill {
-            display: inline-flex;
-            align-items: center;
-            gap: 5px;
-        }
-        body.function-check-active .viewport::after {
-            content: '';
-            position: absolute;
-            inset: 0;
-            pointer-events: none;
-            z-index: 85;
-            border: 3px solid rgba(252, 190, 0, 0.85);
-            box-shadow: inset 0 0 44px rgba(252, 190, 0, 0.22);
-        }
-        body.function-check-active .taser-device,
-        .main-container.function-check-active .taser-device {
-            background-color: #FCBE00 !important;
-            background-image:
-                linear-gradient(to bottom, #FCBE00 0%, #e5ab00 42%, rgba(252, 190, 0, 0) 42%, rgba(252, 190, 0, 0) 100%),
-                radial-gradient(rgba(17, 17, 17, 0.24) 1.3px, transparent 1.3px),
-                radial-gradient(rgba(17, 17, 17, 0.24) 1.3px, transparent 1.3px) !important;
-            border-color: #050505 !important;
-            box-shadow: 0 10px 26px rgba(252, 190, 0, 0.4), inset 0 2px 6px rgba(255,255,255,0.35) !important;
-        }
-        body.function-check-active .sight-dot {
-            background-color: #050505 !important;
-        }
-        body.function-check-active .sim-controls,
-        body.ar-combat-mode.function-check-active .sim-controls {
-            background: linear-gradient(180deg, #FCBE00 0%, #e6ad00 100%) !important;
-            border-color: #050505 !important;
-            box-shadow: 0 -6px 24px rgba(252, 190, 0, 0.45), inset 0 1px 0 rgba(255,255,255,0.45) !important;
-        }
-        body.function-check-active .sim-controls .status-box {
-            background: rgba(5, 5, 5, 0.9) !important;
-        }
-        body.function-check-active #btn-cassette,
-        body.ar-combat-mode.function-check-active #btn-cassette {
-            background: linear-gradient(180deg, #2b2e35 0%, #17191d 100%) !important;
-            border-color: #050505 !important;
-            color: #FCBE00 !important;
+            display: none !important;
         }
 
         /* MODALER */
@@ -2177,8 +2643,367 @@
             line-height: 1.4;
         }
 
-        @media (orientation: landscape) and (max-height: 520px) {
+        @media (orientation: landscape) and (max-height: 460px) and (pointer: coarse) {
             #landscape-guard { display: flex; }
+        }
+
+        /* ----- DESKTOP 2-KOLUMNS ARBETSOMRÅDE (>= 900px) ----- */
+        @media (min-width: 900px) {
+            .simulator-wrapper {
+                max-width: 1440px;
+                padding: 12px 20px 16px 20px;
+                gap: 12px;
+            }
+            .header-bar {
+                padding: 4px 6px 8px 6px;
+                min-height: 46px;
+            }
+            h1.main-title {
+                font-size: 17px;
+            }
+            .simulator-workspace {
+                flex-direction: row;
+                align-items: stretch;
+                gap: 18px;
+            }
+            .viewport {
+                flex: 1 1 auto;
+                min-width: 0;
+                min-height: 0;
+                height: 100%;
+                max-height: none;
+                border-radius: 16px;
+            }
+            .main-container {
+                flex: 0 0 384px;
+                width: 384px;
+                height: 100%;
+                padding: 0;
+                justify-content: flex-start;
+                overflow-y: auto;
+            }
+            .taser-device {
+                width: 100%;
+                max-width: 384px;
+            }
+            .sim-controls {
+                width: 100%;
+                max-width: 384px;
+                padding: 14px;
+            }
+            .log-box {
+                height: 210px !important;
+                font-size: 11px !important;
+            }
+            body.fps-console-collapsed .main-container {
+                display: none !important;
+            }
+        }
+
+        /* ----- DESKTOP-EXKLUSIVA REGLER: DÖLJ WEBXR & VISA FPS KONTROLLER (INGEN BACKDROP-FILTER OVER WEBGL) ----- */
+        .desktop-fps-toolbar {
+            display: none;
+            position: absolute;
+            bottom: 12px;
+            right: 12px;
+            z-index: 120;
+            pointer-events: auto;
+            align-items: center;
+            gap: 8px;
+        }
+        #btn-desktop-freecam,
+        #btn-toggle-console {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 7px 12px;
+            border-radius: 6px;
+            border: 1px solid rgba(255, 255, 255, 0.16);
+            background: rgba(10, 14, 21, 0.88);
+            color: #e2e8f0;
+            font-family: 'Chakra Petch', 'Plus Jakarta Sans', sans-serif;
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 0.04em;
+            text-transform: uppercase;
+            cursor: pointer;
+            transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+        }
+        #btn-desktop-freecam:hover,
+        #btn-toggle-console:hover {
+            background: rgba(24, 32, 46, 0.95);
+            border-color: rgba(252, 190, 0, 0.6);
+            color: #ffffff;
+        }
+        #btn-desktop-freecam.active-freecam,
+        #btn-toggle-console[aria-pressed="true"] {
+            background: rgba(252, 190, 0, 0.18);
+            border-color: #FCBE00;
+            color: #FCBE00;
+        }
+
+        #desktop-freecam-hint {
+            display: none;
+            position: absolute;
+            bottom: 12px;
+            left: 12px;
+            right: 330px;
+            z-index: 115;
+            pointer-events: none;
+            padding: 6px 10px;
+            border-radius: 6px;
+            background: rgba(8, 12, 18, 0.86);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            color: #cbd5e1;
+            font-size: 10.5px;
+            font-weight: 600;
+            line-height: 1.35;
+        }
+        #desktop-freecam-hint kbd {
+            display: inline-block;
+            padding: 1px 4px;
+            border-radius: 3px;
+            background: rgba(255, 255, 255, 0.12);
+            border: 1px solid rgba(255, 255, 255, 0.22);
+            color: #f8fafc;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 9.5px;
+            font-weight: 700;
+        }
+        body.desktop-freecam-active #desktop-freecam-hint {
+            display: block;
+        }
+        body.desktop-freecam-active #viewport {
+            cursor: crosshair;
+        }
+        body.desktop-freecam-active.freecam-dragging #viewport {
+            cursor: grabbing;
+        }
+        body.desktop-freecam-active.freecam-mouselook #viewport {
+            cursor: none;
+        }
+        #freecam-crosshair {
+            display: none;
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 18px;
+            height: 18px;
+            transform: translate(-50%, -50%);
+            z-index: 45;
+            pointer-events: none;
+        }
+        #freecam-crosshair::before,
+        #freecam-crosshair::after {
+            content: '';
+            position: absolute;
+            background: rgba(252, 190, 0, 0.85);
+            box-shadow: 0 0 4px rgba(0, 0, 0, 0.9);
+        }
+        #freecam-crosshair::before {
+            top: 50%;
+            left: 0;
+            width: 100%;
+            height: 1.5px;
+            transform: translateY(-50%);
+        }
+        #freecam-crosshair::after {
+            left: 50%;
+            top: 0;
+            height: 100%;
+            width: 1.5px;
+            transform: translateX(-50%);
+        }
+        body.desktop-freecam-active #freecam-crosshair {
+            display: block;
+        }
+        body.desktop-freecam-active.freecam-locked #freecam-crosshair::before,
+        body.desktop-freecam-active.freecam-locked #freecam-crosshair::after,
+        body.desktop-freecam-active.freecam-mouselook #freecam-crosshair::before,
+        body.desktop-freecam-active.freecam-mouselook #freecam-crosshair::after {
+            background: #2ecc71;
+        }
+
+        #btn-mobile-calibrate-gyro {
+            display: inline-flex;
+            position: absolute;
+            bottom: 10px;
+            right: 10px;
+            z-index: 120;
+            pointer-events: auto;
+            align-items: center;
+            gap: 5px;
+            padding: 7px 11px;
+            border-radius: 6px;
+            border: 1px solid rgba(252, 190, 0, 0.45);
+            background: rgba(10, 14, 21, 0.88);
+            color: #f8fafc;
+            font-family: 'Chakra Petch', 'Plus Jakarta Sans', sans-serif;
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 0.04em;
+            text-transform: uppercase;
+            cursor: pointer;
+            touch-action: manipulation;
+            transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease, transform 0.1s ease;
+        }
+        #btn-mobile-calibrate-gyro:active {
+            transform: scale(0.96);
+        }
+        #btn-mobile-calibrate-gyro.active-gyro {
+            border-color: rgba(46, 204, 113, 0.72);
+            color: #86efac;
+        }
+        #btn-mobile-calibrate-gyro.calibrated {
+            background: rgba(46, 204, 113, 0.25);
+            border-color: #2ecc71;
+            color: #ffffff;
+        }
+
+        #mobile-move-joystick {
+            display: flex;
+            position: absolute;
+            bottom: 10px;
+            left: 10px;
+            width: 84px;
+            height: 84px;
+            border-radius: 50%;
+            z-index: 120;
+            pointer-events: auto;
+            touch-action: none;
+            align-items: center;
+            justify-content: center;
+            background: rgba(10, 14, 21, 0.62);
+            border: 1.5px solid rgba(252, 190, 0, 0.42);
+            box-shadow: inset 0 0 12px rgba(0, 0, 0, 0.65);
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        #mobile-move-joystick.active {
+            border-color: #FCBE00;
+            background: rgba(14, 20, 30, 0.78);
+        }
+        #mobile-move-knob {
+            width: 34px;
+            height: 34px;
+            border-radius: 50%;
+            background: radial-gradient(circle at 35% 30%, #ffe066 0%, #FCBE00 58%, #b38300 100%);
+            border: 1.5px solid rgba(255, 255, 255, 0.45);
+            box-shadow: 0 3px 10px rgba(0, 0, 0, 0.7);
+            pointer-events: none;
+            transition: transform 0.04s linear;
+        }
+        #mobile-move-joystick:not(.active) #mobile-move-knob {
+            transition: transform 0.16s ease-out;
+        }
+        .joy-dir {
+            position: absolute;
+            font-size: 8px;
+            line-height: 1;
+            color: rgba(252, 190, 0, 0.55);
+            pointer-events: none;
+            font-weight: 800;
+        }
+        .joy-dir.up { top: 5px; left: 50%; transform: translateX(-50%); }
+        .joy-dir.down { bottom: 5px; left: 50%; transform: translateX(-50%); }
+        .joy-dir.left { left: 6px; top: 50%; transform: translateY(-50%); }
+        .joy-dir.right { right: 6px; top: 50%; transform: translateY(-50%); }
+
+        /* Dölj WebXR på dator och visa desktop FPS-verktygsrad */
+        @media (hover: hover) and (pointer: fine) and (min-width: 900px) {
+            #btn-webxr,
+            .btn-webxr,
+            #webxr-btn,
+            #btn-mobile-calibrate-gyro,
+            #mobile-move-joystick {
+                display: none !important;
+            }
+            #vapen-secondary-row {
+                grid-template-columns: repeat(2, 1fr) !important;
+            }
+            body:not(.webxr-mode):not(.ar-combat-mode):not(.live-ar-active):not(.live-ai-active) .desktop-fps-toolbar {
+                display: inline-flex;
+            }
+        }
+        body.desktop-env #btn-webxr,
+        body.desktop-env .btn-webxr,
+        body.desktop-env #webxr-btn,
+        body.desktop-env #btn-mobile-calibrate-gyro,
+        body.desktop-env #mobile-move-joystick,
+        body.webxr-mode #btn-mobile-calibrate-gyro,
+        body.webxr-mode #mobile-move-joystick,
+        body.ar-combat-mode #btn-mobile-calibrate-gyro,
+        body.ar-combat-mode #mobile-move-joystick,
+        body.live-ar-active #btn-mobile-calibrate-gyro,
+        body.live-ar-active #mobile-move-joystick,
+        body.live-ai-active #btn-mobile-calibrate-gyro,
+        body.live-ai-active #mobile-move-joystick,
+        body.xr-placing #btn-mobile-calibrate-gyro,
+        body.xr-placing #mobile-move-joystick,
+        body.vr-active #btn-mobile-calibrate-gyro,
+        body.vr-active #mobile-move-joystick,
+        body.vr-headset-mode #btn-mobile-calibrate-gyro,
+        body.vr-headset-mode #mobile-move-joystick {
+            display: none !important;
+        }
+        body.desktop-env #vapen-secondary-row {
+            grid-template-columns: repeat(2, 1fr) !important;
+        }
+        body.desktop-env:not(.webxr-mode):not(.ar-combat-mode):not(.live-ar-active):not(.live-ai-active) .desktop-fps-toolbar {
+            display: inline-flex;
+        }
+        body.webxr-mode .desktop-fps-toolbar,
+        body.ar-combat-mode .desktop-fps-toolbar,
+        body.live-ar-active .desktop-fps-toolbar,
+        body.live-ai-active .desktop-fps-toolbar,
+        body.webxr-mode #desktop-freecam-hint,
+        body.ar-combat-mode #desktop-freecam-hint,
+        body.webxr-mode #training-objective-bar,
+        body.ar-combat-mode #training-objective-bar,
+        body.webxr-mode #deck-panel-utbildning,
+        body.ar-combat-mode #deck-panel-utbildning,
+        body.live-ar-active #deck-panel-utbildning,
+        body.live-ai-active #deck-panel-utbildning {
+            display: none !important;
+        }
+
+        /* Dölj flytande #btn-back-menu i normalläge (Byt läge finns redan rent i toppbaren), behåll i AR/WebXR */
+        body:not(.webxr-mode):not(.ar-combat-mode):not(.live-ar-active):not(.live-ai-active) #btn-back-menu {
+            display: none !important;
+        }
+
+        /* I WebXR / Live AR: dölj fliklisten och visa alltid Vapen-panelen + WebXR-knappar direkt */
+        body.webxr-mode .deck-tabs,
+        body.ar-combat-mode .deck-tabs,
+        body.live-ar-active .deck-tabs,
+        body.live-ai-active .deck-tabs,
+        body.webxr-mode .mobile-status-strip,
+        body.ar-combat-mode .mobile-status-strip,
+        body.live-ar-active .mobile-status-strip,
+        body.live-ai-active .mobile-status-strip,
+        body.webxr-mode #deck-panel-logg,
+        body.ar-combat-mode #deck-panel-logg,
+        body.live-ar-active #deck-panel-logg,
+        body.live-ai-active #deck-panel-logg {
+            display: none !important;
+        }
+        body.webxr-mode #deck-panel-vapen,
+        body.ar-combat-mode #deck-panel-vapen,
+        body.live-ar-active #deck-panel-vapen,
+        body.live-ai-active #deck-panel-vapen {
+            display: block !important;
+        }
+        body.webxr-mode .primary-action-row,
+        body.ar-combat-mode .primary-action-row,
+        body.live-ar-active .primary-action-row,
+        body.live-ai-active .primary-action-row {
+            grid-template-columns: 1fr !important;
+        }
+        body.webxr-mode .simulator-workspace,
+        body.ar-combat-mode .simulator-workspace,
+        body.live-ar-active .simulator-workspace,
+        body.live-ai-active .simulator-workspace {
+            display: contents !important;
         }
 
         /* ----- TAKTISK STARTMENY / MODE LAUNCHER (#mode-launcher-overlay) ----- */
@@ -2361,7 +3186,8 @@
             position: fixed;
             top: 12px;
             left: 12px;
-            z-index: 9998;
+            z-index: 10010;
+            pointer-events: auto !important;
             align-items: center;
             justify-content: center;
             gap: 4px;
@@ -2408,7 +3234,7 @@
             bottom: max(24px, env(safe-area-inset-bottom, 24px));
             left: 50%;
             transform: translateX(-50%);
-            z-index: 10002 !important;
+            z-index: 10010 !important;
             pointer-events: auto !important;
             align-items: center;
             justify-content: center;
@@ -2771,152 +3597,243 @@
     </div>
 
     <div class="simulator-wrapper">
-        <!-- TOP HEADER BAR -->
-        <div class="header-bar">
-            <h1 class="main-title">TASER 7 ELITE</h1>
+        <!-- REN 3-ZONS TOPPBAR -->
+        <header class="header-bar">
+            <div class="header-brand-group">
+                <h1 class="main-title">TASER <span>7</span></h1>
+            </div>
             <div class="header-actions">
-                <a id="btn-standalone" href="https://ais-pre-oqfnntkcjbmle7zu7sxpze-521049562048.europe-west2.run.app" target="_blank" class="pwa-btn" style="background:#27ae60; text-decoration:none; margin-right:4px;" title="Öppna i egen flik för full tillgång till mobilens kamera och sensorer">↗ Full vy</a>
-                <div id="offline-badge" class="offline-badge">⚡ OFFLINE</div>
-                <button id="btn-pwa-install" class="pwa-btn" onclick="window.promptInstall()">📥 Installera</button>
+                <button type="button" class="header-link-btn" id="btn-firing-log">Enhetslogg</button>
+                <button type="button" class="header-link-btn" id="btn-info">Lathund</button>
+                <button type="button" class="header-link-btn accent" id="btn-switch-role">Byt läge</button>
+                <a id="btn-standalone" href="https://ais-pre-oqfnntkcjbmle7zu7sxpze-521049562048.europe-west2.run.app" target="_blank" class="pwa-btn" style="text-decoration:none;" title="Öppna i egen flik">Full vy</a>
+                <div id="offline-badge" class="offline-badge">Offline</div>
+                <button id="btn-pwa-install" class="pwa-btn" onclick="window.promptInstall()">Installera</button>
             </div>
-        </div>
-        
-        <!-- ÖVRE HALVAN: MÅLBILDEN (3D-VYN) -->
-        <div class="viewport" id="viewport">
-            <div id="three-canvas"></div>
+        </header>
+
+        <div class="simulator-workspace">
+            <!-- VÄNSTER (DESKTOP) / ÖVRE (MOBIL): 3D-VY -->
+            <div class="viewport" id="viewport">
+                <div id="three-canvas"></div>
+                
+                <!-- LIVE AI PERSON TARGET OVERLAY -->
+                <div id="live-target-overlay" class="live-target-overlay" style="display: none;">
+                    <div class="hud-zone-head">
+                        <span class="hud-brk tl"></span>
+                        <span class="hud-brk tr"></span>
+                        <span class="hud-brk bl"></span>
+                        <span class="hud-brk br"></span>
+                        <span class="hud-head-cross"></span>
+                    </div>
+                    <div class="hud-zone-torso">
+                        <span class="hud-brk tl"></span>
+                        <span class="hud-brk tr"></span>
+                        <span class="hud-brk bl"></span>
+                        <span class="hud-brk br"></span>
+                    </div>
+                    <div class="target-badge" id="target-badge">
+                        <span class="target-pulse">●</span> <span id="target-live-dist">3.0 M</span>
+                    </div>
+                </div>
+
+                <canvas id="hud-canvas"></canvas>
+                <div class="fixed-aim-layer">
+                    <div id="flashlight" class="flashlight-beam"></div>
+                    <div id="laser-green" class="laser-green"></div>
+                    <div id="laser-red" class="laser-red"></div>
+                    <div id="lightning" class="lightning"></div>
+                </div>
+
+                <div id="subtitle-overlay">MÅL: "VAD FAN GLOR DU PÅ?!"</div>
+
+                <div id="nmi-overlay">
+                    <h2 id="nmi-title">NMI UPPNÅDD</h2>
+                    <p id="nmi-details">
+                        Avstånd: <span class="nmi-highlight" id="nmi-dist">3.0 M</span> | 
+                        Spridning: <span class="nmi-highlight" id="nmi-spread">34 CM</span><br>
+                        <span id="nmi-reason" style="font-style: italic; color: #bdc3c7; font-size: 9px;">Träff i godkänd zon.</span>
+                    </p>
+                </div>
+
+                <div class="hud-overlay" id="hud-overlay">
+                    <div class="hud-row">
+                        <div class="target-label" id="target-label">PERSON (3D)</div>
+                        <div class="dist-label" id="dist-label">3.0 M</div>
+                    </div>
+                    <div class="hud-row" style="margin-top:3px; justify-content: space-between;">
+                        <div class="hud-sub-left">
+                            <div class="spread-label" id="spread-label">SPRIDNING: -- CM</div>
+                            <div class="tilt-label" id="tilt-label">LUTNING 0°</div>
+                        </div>
+                        <div class="warning-badge" id="hud-warning" style="display:none;">VARNING DELGIVEN</div>
+                    </div>
+                    <div id="place-hint" class="place-hint">Klicka för att placera figuren</div>
+                </div>
+
+                <div class="fps-corner tl" aria-hidden="true"></div>
+                <div class="fps-corner tr" aria-hidden="true"></div>
+                <div class="fps-corner bl" aria-hidden="true"></div>
+                <div class="fps-corner br" aria-hidden="true"></div>
+
+                <!-- GUIDAD UTBILDNING: FPS OBJECTIVE BAR -->
+                <div id="training-objective-bar" role="status" aria-live="polite">
+                    <div class="drill-bar-body">
+                        <div class="drill-bar-meta">
+                            <span id="drill-bar-title">Övning</span>
+                            <span id="drill-bar-step">STEG 1/4</span>
+                        </div>
+                        <div id="drill-bar-text">Följ stegen i övningen.</div>
+                    </div>
+                    <button type="button" id="btn-stop-drill">Avsluta</button>
+                </div>
+
+                <!-- DESKTOP: WASD + MUS FRITT RÖRELSELÄGE (QUAKE FPS) + FULLSKÄRM KONSOL -->
+                <div id="freecam-crosshair" aria-hidden="true"></div>
+                <div id="desktop-freecam-hint" aria-live="polite">
+                    <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Gå · <kbd>G</kbd> Angrepp · <kbd>R</kbd> Återställ · <kbd>Q</kbd><kbd>E</kbd> Luta (<kbd>X</kbd> 0°) · <kbd>T / Scroll</kbd> Kammare · <kbd>F</kbd> Säkring · <kbd>Vänsterklick / Space</kbd> Avfyra · <kbd>Högerklick / C</kbd> ARC · <kbd>H</kbd> Fullskärm
+                </div>
+                <div id="mobile-move-joystick" role="application" aria-label="Rör dig runt figuren" title="Dra med tummen för att gå runt figuren">
+                    <span class="joy-dir up" aria-hidden="true">▲</span>
+                    <span class="joy-dir down" aria-hidden="true">▼</span>
+                    <span class="joy-dir left" aria-hidden="true">◄</span>
+                    <span class="joy-dir right" aria-hidden="true">►</span>
+                    <div id="mobile-move-knob"></div>
+                </div>
+                <button type="button" id="btn-mobile-calibrate-gyro" aria-label="Kalibrera och nollställ gyro" title="Nollställ och kalibrera mobilens gyro till nuvarande vinkel">
+                    🎯 Kalibrera gyro
+                </button>
+                <div class="desktop-fps-toolbar">
+                    <button type="button" id="btn-toggle-console" aria-pressed="false" title="Växla fullskärm FPS-vy på dator (H)">
+                        Fullskärm FPS (H)
+                    </button>
+                    <button type="button" id="btn-desktop-freecam" aria-pressed="false" title="Aktivera fritt läge med mus och WASD för att gå runt 3D-figuren">
+                        Gå runt (WASD + Mus)
+                    </button>
+                </div>
+            </div>
             
-            <!-- LIVE AI PERSON TARGET OVERLAY (MODERN TAKTISK HUD) -->
-            <div id="live-target-overlay" class="live-target-overlay" style="display: none;">
-                <!-- Huvud: Diskreta röda hörn-markeringar & subtilt kryss -->
-                <div class="hud-zone-head">
-                    <span class="hud-brk tl"></span>
-                    <span class="hud-brk tr"></span>
-                    <span class="hud-brk bl"></span>
-                    <span class="hud-brk br"></span>
-                    <span class="hud-head-cross"></span>
-                </div>
-
-                <!-- Kropp (Målzon): Tunna gröna hörn-markeringar & svagt transparent grön fyllning -->
-                <div class="hud-zone-torso">
-                    <span class="hud-brk tl"></span>
-                    <span class="hud-brk tr"></span>
-                    <span class="hud-brk bl"></span>
-                    <span class="hud-brk br"></span>
-                </div>
-
-                <div class="target-badge" id="target-badge">
-                    <span class="target-pulse">●</span> <span id="target-live-dist">3.0 M</span>
-                </div>
-            </div>
-
-            <canvas id="hud-canvas"></canvas>
-            <div class="fixed-aim-layer">
-                <div id="flashlight" class="flashlight-beam"></div>
-                <div id="laser-green" class="laser-green"></div>
-                <div id="laser-red" class="laser-red"></div>
-                <div id="lightning" class="lightning"></div>
-            </div>
-
-            <div id="subtitle-overlay">MÅL: "VAD FAN GLOR DU PÅ?!"</div>
-
-            <div id="nmi-overlay">
-                <h2 id="nmi-title">NMI UPPNÅDD</h2>
-                <p id="nmi-details">
-                    Avstånd: <span class="nmi-highlight" id="nmi-dist">3.0 M</span> | 
-                    Spridning: <span class="nmi-highlight" id="nmi-spread">34 CM</span><br>
-                    <span id="nmi-reason" style="font-style: italic; color: #bdc3c7; font-size: 9px;">Träff i godkänd zon.</span>
-                </p>
-            </div>
-
-            <div class="hud-overlay" id="hud-overlay">
-                <div class="hud-row">
-                    <div class="target-label" id="target-label">PERSON (3D)</div>
-                    <div class="dist-label" id="dist-label">3.0 M</div>
-                </div>
-                <div class="hud-row" style="margin-top:3px; justify-content: space-between;">
-                    <div class="spread-label" id="spread-label">SPRIDNING: -- CM</div>
-                    <div class="warning-badge" id="hud-warning" style="display:none;">⚠️ VARNING DELGIVEN</div>
-                </div>
-                <div id="place-hint" class="place-hint">Klicka för att placera figuren</div>
-            </div>
-        </div>
-        
-        <!-- NEDRE HALVAN: KONTROLLDÄCK MED OLED & KNAPPAR (ENHANDS/TVÅHANDSGREPP) -->
-        <div class="main-container" id="main-container">
-            <div class="taser-device">
-                <div id="warning-arc" class="warning-arc"></div>
-                <div class="sights">
-                    <div class="sight-dot"></div><div class="sight-dot"></div>
-                </div>
-                <div class="display-bezel">
-                    <div id="taser-display" class="display-screen"></div>
-                </div>
-                <!-- Symmetriska varningsknappar -->
-                <div class="warning-btn-wrapper left"><button class="warning-btn" id="warn-left"></button></div>
-                <div class="warning-btn-wrapper right"><button class="warning-btn" id="warn-right"></button></div>
-                <div class="safety-container">
-                    <div>
-                        <div id="safety-switch" class="safety-switch" role="button" tabindex="0" aria-label="Växla säkring"></div>
-                        <div id="safety-label" class="safety-label">SÄKRAD</div>
+            <!-- HÖGER (DESKTOP) / NEDRE (MOBIL): REN TASER 7 KONTROLLKONSOL -->
+            <div class="main-container" id="main-container">
+                <div class="taser-device">
+                    <div id="warning-arc" class="warning-arc"></div>
+                    <div class="sights">
+                        <div class="sight-dot"></div><div class="sight-dot"></div>
+                    </div>
+                    <div class="display-bezel">
+                        <div id="taser-display" class="display-screen"></div>
+                    </div>
+                    <!-- Symmetriska ARC-knappar (håll inne för varningsbåge / återaktivering) -->
+                    <div class="warning-btn-wrapper left"><button class="warning-btn" id="warn-left" aria-label="Vänster ARC-knapp"></button></div>
+                    <div class="warning-btn-wrapper right"><button class="warning-btn" id="warn-right" aria-label="Höger ARC-knapp"></button></div>
+                    <div class="safety-container">
+                        <div>
+                            <div id="safety-switch" class="safety-switch" role="button" tabindex="0" aria-label="Växla säkring"></div>
+                            <div id="safety-label" class="safety-label">SÄKRAD</div>
+                        </div>
                     </div>
                 </div>
-            </div>
 
-            <div class="sim-controls">
-                <div id="standard-controls">
-                    <div class="status-grid">
-                        <div id="stat-cassette" class="status-box">⏏️ Kassetter ur</div>
-                        <div id="stat-battery" class="status-box">🔋 Batteri ur</div>
-                        <div id="stat-stealth" class="status-box stealth" style="display:none;">🥷 DOLT LÄGE AKTIVT</div>
-                    </div>
+                <div class="sim-controls">
+                    <div id="standard-controls">
+                        <!-- Ren statusrad utan tunga lådor -->
+                        <div class="mobile-status-strip status-grid">
+                            <span id="stat-cassette" class="status-inline">Kassetter ur</span>
+                            <span class="status-dot-sep" aria-hidden="true">·</span>
+                            <span id="stat-battery" class="status-inline">Batteri ur</span>
+                            <span id="stat-stealth" class="status-inline stealth" style="display:none;">· Dolt läge</span>
+                        </div>
 
-                    <!-- Primär avfyrningsknapp i tum-zon -->
-                    <button class="action-btn btn-trigger" id="btn-trigger">⚡ AVFYRA</button>
-                    <button class="action-btn btn-kontaktstot" id="btn-kontaktstot">⚡ KONTAKTSTÖT (DRIVE STUN)</button>
-                    <button class="action-btn btn-scenario" id="btn-scenario">🚨 STARTA ANGREPP</button>
-                    
-                    <div class="btn-grid-compact">
-                        <button class="action-btn" id="btn-cassette">⏏️ Kassett</button>
-                        <button class="action-btn" id="btn-battery">🔋 Batteri</button>
-                        <button class="action-btn btn-stealth" id="btn-stealth">🥷 Dolt</button>
-                    </div>
-                    
-                    <div class="btn-grid-compact" style="grid-template-columns: 1fr 1fr;">
-                        <button class="action-btn btn-warn" id="btn-warn">⚠️ Funk. Kontroll</button>
-                        <button class="action-btn btn-reset" id="btn-reset">♻️ Återställ</button>
-                    </div>
+                        <!-- Primära stridsåtgärder alltid 1 tryck bort -->
+                        <div class="primary-action-row">
+                            <button class="action-btn btn-trigger" id="btn-trigger">Avfyra</button>
+                            <button class="action-btn btn-scenario" id="btn-scenario" title="Starta eller stoppa angrepp (G)">Starta angrepp</button>
+                        </div>
+                        <button class="action-btn btn-kontaktstot" id="btn-kontaktstot">Kontaktstöt (3-punkt / Drive Stun)</button>
 
-                    <!-- Primär WebXR AR-kontroll i huvudknappsatsen (döljs i aktivt WebXR-läge) -->
-                    <div id="normal-xr-row" class="btn-grid-compact" style="grid-template-columns: 1.4fr 1fr;">
-                        <button class="action-btn btn btn-webxr" id="btn-webxr" data-alias="webxr-btn">🌐 WebXR</button>
-                        <button class="action-btn btn" id="btn-place">📍 Flytta</button>
-                    </div>
+                        <!-- 4-fliks segmenterad operatörsmeny -->
+                        <div class="deck-tabs" role="tablist" aria-label="Kontrollsektioner">
+                            <button type="button" class="deck-tab-btn active" data-deck-tab="vapen" role="tab" aria-selected="true">Vapen</button>
+                            <button type="button" class="deck-tab-btn" data-deck-tab="utbildning" role="tab" aria-selected="false">Utbildning</button>
+                            <button type="button" class="deck-tab-btn" data-deck-tab="verktyg" role="tab" aria-selected="false">Verktyg</button>
+                            <button type="button" class="deck-tab-btn" data-deck-tab="logg" role="tab" aria-selected="false">Logg</button>
+                        </div>
 
-                    <!-- WebXR-specifika knappar integrerade i handgreppet (visas endast när WebXR är aktivt) -->
-                    <div id="webxr-grip-row" class="btn-grid-compact">
-                        <button type="button" class="action-btn btn btn-xr-move" id="btn-xr-move-target" aria-label="Flytta mål">🔄 FLYTTA MÅL</button>
-                        <button type="button" class="action-btn btn btn-xr-exit" id="btn-xr-exit" aria-label="Avsluta WebXR">⛔ AVSLUTA WEBXR</button>
-                    </div>
+                        <!-- FLIK 1: VAPEN (Kärnkontroller — endast 6 rena knappar) -->
+                        <div class="deck-panel active" id="deck-panel-vapen" role="tabpanel">
+                            <div class="btn-grid-compact">
+                                <button class="action-btn" id="btn-cassette">Kassett</button>
+                                <button class="action-btn" id="btn-battery">Batteri</button>
+                                <button class="action-btn btn-reset" id="btn-reset" title="Återställ simulatorn (R)">Återställ</button>
+                            </div>
+                            <div class="btn-grid-compact" id="vapen-secondary-row">
+                                <button class="action-btn btn-warn" id="btn-warn">Funk. test</button>
+                                <button class="action-btn btn-stealth" id="btn-stealth">Dolt läge</button>
+                                <button class="action-btn btn btn-webxr" id="btn-webxr" data-alias="webxr-btn">WebXR / AR</button>
+                            </div>
 
-                    <!-- Live-AR-specifik avsluta-knapp integrerad i handgreppet -->
-                    <div id="live-ar-grip-row" class="btn-grid-compact">
-                        <button type="button" class="action-btn btn btn-xr-exit" id="btn-live-ar-exit" aria-label="Avsluta Live AR">⛔ AVSLUTA LIVE AR</button>
-                    </div>
+                            <!-- WebXR-specifika knappar (visas endast i WebXR) -->
+                            <div id="webxr-grip-row" class="btn-grid-compact">
+                                <button type="button" class="action-btn btn btn-xr-move" id="btn-xr-move-target" aria-label="Flytta mål">Flytta mål</button>
+                                <button type="button" class="action-btn btn btn-xr-exit" id="btn-xr-exit" aria-label="Avsluta WebXR">Avsluta WebXR</button>
+                            </div>
 
-                    <div id="extra-toggles-row" class="btn-grid-compact" style="grid-template-columns: 1fr 1fr 1fr;">
-                        <button class="action-btn btn-clothing" id="btn-clothing">🧥 Kläder: NORMAL</button>
-                        <button class="action-btn btn-voice" id="btn-voice">🎙️ Röst: AV</button>
-                        <button class="action-btn btn-gyro" id="btn-gyro">📱 Gyro: AV</button>
-                    </div>
+                            <!-- Live-AR-specifik avsluta-knapp -->
+                            <div id="live-ar-grip-row" class="btn-grid-compact">
+                                <button type="button" class="action-btn btn btn-xr-exit" id="btn-live-ar-exit" aria-label="Avsluta Live AR">Avsluta Live AR</button>
+                            </div>
+                        </div>
 
-                    <div id="info-btn-row" class="btn-grid-compact" style="grid-template-columns: 1fr 1fr; margin-top: 4px;">
-                        <button class="action-btn btn-info" id="btn-info">ℹ️ Lathund</button>
-                        <button type="button" class="action-btn btn-switch-role" id="btn-switch-role">🔄 BYT LÄGE / ROLL</button>
-                    </div>
+                        <!-- FLIK 2: UTBILDNING (5 guidade Axon TASER 7 procedurövningar) -->
+                        <div class="deck-panel" id="deck-panel-utbildning" role="tabpanel">
+                            <div class="training-header-row">
+                                <span class="training-header-title">Axon TASER 7 Övningar</span>
+                                <span id="training-progress-count">0/5 godkända</span>
+                            </div>
+                            <div id="training-drill-list" class="training-drill-list"></div>
+                        </div>
 
+                        <!-- FLIK 3: VERKTYG (Kassettval, Tilt Select, Vapenvinkel & övningsinställningar) -->
+                        <div class="deck-panel" id="deck-panel-verktyg" role="tabpanel">
+                            <div class="tilt-control-card" id="tilt-control-card">
+                                <div class="tilt-control-header">
+                                    <span class="tilt-control-title">Vapenvinkel / Tilt (Q / E / X)</span>
+                                    <span id="tilt-val-label">0°</span>
+                                </div>
+                                <input type="range" id="tilt-slider" min="-90" max="90" step="5" value="0" aria-label="Vapenvinkel i grader" />
+                                <div class="tilt-preset-row">
+                                    <button type="button" class="tilt-preset-btn" data-tilt="-90">-90°</button>
+                                    <button type="button" class="tilt-preset-btn" data-tilt="-45">-45°</button>
+                                    <button type="button" class="tilt-preset-btn active" data-tilt="0">0°</button>
+                                    <button type="button" class="tilt-preset-btn" data-tilt="45">+45°</button>
+                                    <button type="button" class="tilt-preset-btn" data-tilt="90">+90°</button>
+                                </div>
+                            </div>
+                            <div class="btn-grid-two">
+                                <button class="action-btn" id="btn-loadout">Typ: 12° / 3.5°</button>
+                                <button class="action-btn" id="btn-tilt-select">Tilt Select (K1/K2)</button>
+                            </div>
+                            <div id="extra-toggles-row" class="btn-grid-two">
+                                <button class="action-btn" id="btn-threat-weapon">Tillhygge: Slumpa</button>
+                                <button class="action-btn btn-clothing" id="btn-clothing">Kläder: Normal</button>
+                                <button class="action-btn btn-voice" id="btn-voice">Röst: AV</button>
+                                <button class="action-btn" id="btn-led">LED: PÅ</button>
+                            </div>
+                            <div id="normal-xr-row" class="btn-grid-two">
+                                <button class="action-btn btn-gyro" id="btn-gyro">Gyro: AV</button>
+                                <button class="action-btn btn" id="btn-place">Flytta mål</button>
+                            </div>
+                            <div class="btn-grid-compact" style="grid-template-columns: 1fr;">
+                                <button class="action-btn" id="btn-firing-log-secondary">Öppna Enhetslogg</button>
+                            </div>
+                        </div>
+
+                        <!-- FLIK 4: LOGG (Rymlig händelselogg utan trängsel) -->
+                        <div class="deck-panel" id="deck-panel-logg" role="tabpanel">
+                            <div class="log-box" id="log" style="height:150px; margin-top:0; font-family:'JetBrains Mono', monospace;"></div>
+                        </div>
+                    </div>
                 </div>
-
-                <div class="log-box" id="log"></div>
             </div>
         </div>
     </div>
@@ -2945,16 +3862,35 @@
     <div id="info-modal" class="modal-overlay">
         <div class="modal-content">
             <button class="modal-close" onclick="window.closeModal('info-modal')">×</button>
-            <h2>Lathund: Taser 7 Procedursimulator</h2>
-            <p><strong>Hot-Eskalering & Angreppsposer:</strong> Målet varnas verbalt. Vid angrepp väljer simulatorn slumpmässigt hot: <em>Kniv</em> (utsträckt stöt/hugg), <em>Batong</em> (hotfull slagvinkel) eller <em>Knytnävar</em> (boxargard framför ansiktet) med mjuk proceduriell armöverskuggning (Lerp) under fortlöpande gångcykel.</p>
-            <p><strong>Kassetter & Spridningsvinklar:</strong></p>
+            <h2>Lathund: Axon TASER 7 Simulator</h2>
+            <p><strong>Kassettpaket & Tilt Select:</strong> Standardladdning är K1 = <strong>12° Close Quarters (Svart)</strong> med fast röd laser och K2 = <strong>3.5° Standoff (Grå)</strong> med pulserande röd laser. Du kan även byta till <strong>Dual 12° CQ</strong> eller <strong>HALT Blå övningskassetter</strong> under <em>Verktyg</em>. Växla aktiv kammare med <strong>Tilt Select</strong> (<kbd>T</kbd> / <kbd>Q</kbd> / scroll / fysisk lutning).</p>
+            <p><strong>Batterisynk & SAFE-status:</strong> Vid batteribyte visas <strong>⏳ SYNC FW 4.10</strong>. I säkrat läge är CID släckt; tryck kort på en sidoknapp (ARC) för att visa batteri &amp; firmware.</p>
+            <p><strong>Adaptive Cross-Connect & 3-Punktskontakt:</strong> Om skott 1 missar med en pil eller får disconnect i tjocka kläder korskopplar vapnet automatiskt strömmen vid skott 2 eller Kontaktstöt (3-punktskontakt) för full NMI.</p>
             <ul>
-                <li><strong>Kammare 1 (CQB):</strong> 12° spridningsvinkel för näravstånd.</li>
-                <li><strong>Kammare 2 (Standoff):</strong> 3.5° spridningsvinkel för längre avstånd.</li>
-                <li><strong>Gravitation:</strong> På avstånd över 3 meter kompenserar simulatorn med ballistiskt fall.</li>
+                <li><strong>ARC-knapp (håll inne / högerklick / C):</strong> Varningsbåge så länge knappen hålls inne, eller återaktivering av avfyrade pilar utan att skjuta kammare 2.</li>
+                <li><strong>Avtryckare (vänsterklick / Space):</strong> 5s automatisk cykel (håll inne &gt;5s för förlängning). Tryck under pågående cykel för direkt Trigger Override till nästa kammare.</li>
+                <li><strong>Funktionskontroll (Funk. test / båda ARC):</strong> CID-skärmen blir TASER-gul med svarta ikoner och spärrar laddade kassetter för säkert 5s gnisttest.</li>
+                <li><strong>Dolt läge (Stealth):</strong> Släcker LED/laser och dämpar CID; återställs automatiskt vid säkring.</li>
+                <li><strong>FPS-läge på dator:</strong> Aktivera <em>Gå runt (WASD + Mus)</em> och tryck <kbd>H</kbd> för fullskärm FPS-vy.</li>
+                <li><strong>Tillhyggen i angrepp:</strong> Figuranten kan bära <em>Kniv, Kofot, Basebollträ, Batong, Hammare, Yxa</em> eller <em>Knytnävar</em> (välj slump eller specifikt tillhygge under <em>Verktyg</em>).</li>
+                <li><strong>Betvingande röstfraser (sv-SE):</strong> Aktivera <em>Röst</em> under <em>Verktyg</em> och ropa t.ex. <em>"Polis, stanna!"</em>, <em>"El, el, el!"</em>, <em>"Jag har ett elchockvapen och är beredd att använda det!"</em>, <em>"Stanna annars skjuter jag!"</em>, <em>"Släpp kofoten / kniven / basebollträet / hammaren / yxan!"</em>, <em>"Rör dig inte!"</em>, <em>"Backa!"</em>, <em>"Händerna upp!"</em>, <em>"Händerna på ryggen!"</em>, <em>"Ner på knä!"</em>, <em>"Lägg dig ner!"</em> eller <em>"Lugna ner dig!"</em>.</li>
             </ul>
-            <p><strong>Media Session API:</strong> Styr simulatorn och elcykeln direkt från mobilens låsskärm och anslutna wearables.</p>
-            <p><strong>PWA & Fältläge:</strong> Appen är 100% offline-kapabel och kan installeras till hemskärmen.</p>
+        </div>
+    </div>
+
+    <!-- TASER 7 Firing Log Modal (Evidence.com-stil) -->
+    <div id="firing-log-modal" class="modal-overlay">
+        <div class="modal-content">
+            <button class="modal-close" id="btn-close-firing-log">×</button>
+            <h2>📋 TASER 7 Enhetslogg (Firing Log)</h2>
+            <div class="firing-log-summary" id="firing-log-summary"></div>
+            <div class="firing-log-list" id="firing-log-list">
+                <div style="color:#64748b; text-align:center; padding:14px;">Inga händelser registrerade ännu.</div>
+            </div>
+            <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px; margin-top:10px;">
+                <button class="action-btn" id="btn-clear-firing-log" style="background:#334155;">🗑️ Rensa logg</button>
+                <button class="action-btn" onclick="window.closeModal('firing-log-modal')" style="background:#0f766e;">Stäng</button>
+            </div>
         </div>
     </div>
 
@@ -2996,7 +3932,7 @@
     </script>
 
     <!-- Huvudapplikation (Relativ sökväg för GitHub Pages subpath-kompatibilitet) -->
-    <script type="module" src="./js/app.js?v=10"></script>
+    <script type="module" src="./js/app.js?v=13"></script>
 
     <!-- TAKTISK STARTMENY / MODE LAUNCHER (#mode-launcher-overlay) -->
     <div id="mode-launcher-overlay" role="dialog" aria-modal="true" aria-labelledby="mode-launcher-title">
@@ -3073,719 +4009,7 @@
     </div>
 
     <!-- STARTMENY-LOGIK, KAMERA PASS-THROUGH, TILLBAKAKNAPP, STEREOSKOPISK VR & BLUETOOTH VR-JOYSTICK -->
-    <script>
-      let appMode = 'mobile';
-      let currentMode = 'mobile';
-      window.appMode = appMode;
-      window.currentMode = currentMode;
-      window.isFiring = false;
-      window.isPlacing = false;
-      window.state = window.state || { tilt: 0, isSafe: true, functionCheckMode: false, activeCartridge: 1, isFiring: false };
-      if (typeof window.state.functionCheckMode !== 'boolean') window.state.functionCheckMode = false;
-      if (typeof window.state.activeCartridge !== 'number') window.state.activeCartridge = 1;
-      if (typeof window.state.isFiring !== 'boolean') window.state.isFiring = false;
-
-      (function initMainMenuAndVR() {
-        const LAUNCHER_MODE_KEY = 'taser7_launcher_mode_v1';
-        const LAUNCHER_REMEMBER_KEY = 'taser7_launcher_remember_v1';
-        const mainMenu = document.getElementById('mode-launcher-overlay');
-        const btnMobile = document.getElementById('menu-btn-mobile');
-        const btnVr = document.getElementById('menu-btn-vr');
-        const btnBackMenu = document.getElementById('btn-back-menu');
-        const btnSwitchRole = document.getElementById('btn-switch-role');
-        const chkRemember = document.getElementById('launcher-remember-chk');
-        const joystickStatusEl = document.getElementById('vr-joystick-status');
-        const cameraContainerEl = document.getElementById('camera-container');
-        const cameraFeedLeftEl = document.getElementById('camera-feed-left');
-        const cameraFeedRightEl = document.getElementById('camera-feed-right');
-
-        function persistLauncherChoice(mode) {
-          try {
-            if (chkRemember && chkRemember.checked) {
-              localStorage.setItem(LAUNCHER_REMEMBER_KEY, '1');
-              localStorage.setItem(LAUNCHER_MODE_KEY, mode);
-            } else {
-              localStorage.removeItem(LAUNCHER_REMEMBER_KEY);
-              localStorage.removeItem(LAUNCHER_MODE_KEY);
-            }
-          } catch (_) {}
-        }
-
-        function hideLauncherSmooth(immediate = false) {
-          if (!mainMenu) return;
-          if (immediate) {
-            mainMenu.classList.add('launcher-hidden');
-            mainMenu.style.display = 'none';
-            return;
-          }
-          mainMenu.classList.add('launcher-hidden');
-          setTimeout(() => {
-            if (mainMenu.classList.contains('launcher-hidden')) {
-              mainMenu.style.display = 'none';
-            }
-          }, 230);
-        }
-
-        function showLauncherOverlay() {
-          if (!mainMenu) return;
-          mainMenu.style.display = 'flex';
-          void mainMenu.offsetWidth;
-          mainMenu.classList.remove('launcher-hidden');
-        }
-
-        function bindInstantAction(el, fn) {
-          if (!el || typeof fn !== 'function') return;
-          let lastTriggerTs = 0;
-          const runOnce = (e) => {
-            const now = performance.now();
-            if (now - lastTriggerTs < 420) return;
-            lastTriggerTs = now;
-            if (e && e.type === 'pointerdown') {
-              e.preventDefault();
-            }
-            fn(e);
-          };
-          el.addEventListener('pointerdown', (e) => {
-            if (e.button !== undefined && e.button !== 0) return;
-            runOnce(e);
-          });
-          el.addEventListener('click', (e) => {
-            runOnce(e);
-          });
-        }
-
-        if (chkRemember) {
-          try {
-            chkRemember.checked = localStorage.getItem(LAUNCHER_REMEMBER_KEY) === '1';
-          } catch (_) {}
-          chkRemember.addEventListener('change', () => {
-            if (!chkRemember.checked) {
-              try {
-                localStorage.removeItem(LAUNCHER_REMEMBER_KEY);
-                localStorage.removeItem(LAUNCHER_MODE_KEY);
-              } catch (_) {}
-            }
-          });
-        }
-        window.__taserPersistLauncherChoice = persistLauncherChoice;
-        window.__taserHideLauncherSmooth = hideLauncherSmooth;
-        window.__taserShowLauncherOverlay = showLauncherOverlay;
-        window.__taserBindInstantAction = bindInstantAction;
-
-        let lastInputTime = 0;
-        const DEBOUNCE_MS = 300;
-        const prevGamepadButtons = new Array(16).fill(false);
-
-        function attachStreamToCameraFeeds(stream) {
-          if (cameraFeedLeftEl) {
-            if (cameraFeedLeftEl.srcObject !== stream) cameraFeedLeftEl.srcObject = stream;
-            cameraFeedLeftEl.play().catch(() => {});
-          }
-          if (cameraFeedRightEl) {
-            if (cameraFeedRightEl.srcObject !== stream) cameraFeedRightEl.srcObject = stream;
-            cameraFeedRightEl.play().catch(() => {});
-          }
-          // Starta handspårning ENDAST i VR-läget
-          if (appMode === 'vr' && typeof window.startHandTracking === 'function' && cameraFeedLeftEl) {
-            window.startHandTracking(cameraFeedLeftEl);
-          }
-        }
-
-        function stopCameraPassThrough() {
-          const stopStreamOnEl = (el) => {
-            if (!el) return;
-            const stream = el.srcObject;
-            if (stream && typeof stream.getTracks === 'function') {
-              stream.getTracks().forEach((track) => {
-                try { track.stop(); } catch (_) {}
-              });
-            }
-            if (stream && typeof stream._cleanup === 'function') {
-              try { stream._cleanup(); } catch (_) {}
-            }
-            try { el.pause(); } catch (_) {}
-            el.srcObject = null;
-          };
-
-          stopStreamOnEl(cameraFeedLeftEl);
-          stopStreamOnEl(cameraFeedRightEl);
-
-          if (window.taserApp && window.taserApp.xr) {
-            if (window.taserApp.xr.videoStream && typeof window.taserApp.xr.videoStream.getTracks === 'function') {
-              window.taserApp.xr.videoStream.getTracks().forEach((t) => {
-                try { t.stop(); } catch (_) {}
-              });
-            }
-            window.taserApp.xr.videoStream = null;
-            window.taserApp.xr.useCamera = false;
-          }
-
-          if (cameraContainerEl) {
-            cameraContainerEl.style.display = 'none';
-          }
-          document.documentElement.classList.remove('camera-active', 'live-ai-active', 'live-ar-active');
-          document.body.classList.remove('camera-active', 'live-ai-active', 'live-ar-active');
-          const mcEl = document.getElementById('main-container');
-          if (mcEl) mcEl.classList.remove('live-ar-active');
-          const scEl = document.querySelector('.sim-controls');
-          if (scEl) scEl.classList.remove('live-ar-active');
-          const liveTargetEl = document.getElementById('live-target-overlay');
-          if (liveTargetEl) liveTargetEl.style.display = 'none';
-        }
-        window.stopCameraPassThrough = stopCameraPassThrough;
-
-        async function startCameraPassThrough() {
-          // Isolerad ENDAST till VR-läget
-          if (appMode !== 'vr') return null;
-          if (!cameraFeedLeftEl) return null;
-
-          if (cameraContainerEl) {
-            cameraContainerEl.style.display = 'flex';
-          }
-          document.documentElement.classList.add('camera-active');
-          document.body.classList.add('camera-active');
-
-          if (window.taserApp && window.taserApp.scene) {
-            window.taserApp.scene.scene.background = null;
-            if (window.taserApp.scene.renderer) {
-              window.taserApp.scene.renderer.setClearColor(0x000000, 0);
-            }
-          }
-
-          if (cameraFeedLeftEl.srcObject) {
-            attachStreamToCameraFeeds(cameraFeedLeftEl.srcObject);
-            return cameraFeedLeftEl.srcObject;
-          }
-
-          if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-            console.warn('[CAMERA] navigator.mediaDevices.getUserMedia stöds ej.');
-            return null;
-          }
-
-          try {
-            const stream = await navigator.mediaDevices.getUserMedia({
-              video: { facingMode: { ideal: 'environment' } },
-              audio: false
-            });
-            if (appMode !== 'vr') {
-              stream.getTracks().forEach((t) => { try { t.stop(); } catch (_) {} });
-              return null;
-            }
-            attachStreamToCameraFeeds(stream);
-            return stream;
-          } catch (err) {
-            console.warn('[CAMERA] Bakre kamera nekad/ej tillgänglig, försöker med generell kamera:', err);
-            try {
-              const fallbackStream = await navigator.mediaDevices.getUserMedia({
-                video: true,
-                audio: false
-              });
-              if (appMode !== 'vr') {
-                fallbackStream.getTracks().forEach((t) => { try { t.stop(); } catch (_) {} });
-                return null;
-              }
-              attachStreamToCameraFeeds(fallbackStream);
-              return fallbackStream;
-            } catch (err2) {
-              console.warn('[CAMERA] Kunde inte starta kamera pass-through:', err2);
-              return null;
-            }
-          }
-        }
-        window.startCameraPassThrough = startCameraPassThrough;
-
-        function ensureAppArmedForInput() {
-          const app = window.taserApp;
-          if (!app || !app.fsm) return;
-          if (!app.fsm.hasBattery) {
-            app.fsm.hasBattery = true;
-            app.fsm.chamber1 = 'loaded';
-            app.fsm.chamber2 = 'loaded';
-            app.fsm.activeChamber = 1;
-            if (typeof window.resetWeaponPhase4 === 'function') {
-              window.resetWeaponPhase4(app.fsm);
-            }
-            app.updateDisplay();
-          }
-          if (window.state) {
-            window.state.isSafe = !!app.fsm.isSafe;
-          }
-        }
-
-        function triggerFire() {
-          const app = window.taserApp;
-          if (!app) return;
-          if (window.isFiring || app.isFiring || (app.fsm && app.fsm.isFiring)) return;
-          ensureAppArmedForInput();
-          if (app.audio && typeof app.audio.init === 'function') {
-            app.audio.init();
-          }
-          app.handleTrigger();
-        }
-        window.triggerFire = triggerFire;
-
-        function triggerSafetyToggle() {
-          const app = window.taserApp;
-          if (!app || !app.fsm) return;
-          ensureAppArmedForInput();
-          if (typeof window.toggleSafety === 'function') {
-            window.toggleSafety();
-          } else {
-            app.fsm.toggleSafety();
-          }
-          if (window.state) {
-            window.state.isSafe = !!app.fsm.isSafe;
-          }
-        }
-        window.triggerSafetyToggle = triggerSafetyToggle;
-
-        function triggerArc() {
-          const app = window.taserApp;
-          ensureAppArmedForInput();
-          if (app && app.audio && typeof app.audio.init === 'function') {
-            app.audio.init();
-          }
-          if (typeof window.pressSingleWarning === 'function') {
-            const ok = window.pressSingleWarning();
-            if (!ok && typeof window.pressDualWarning === 'function') {
-              window.pressDualWarning();
-            }
-          }
-        }
-        window.triggerArc = triggerArc;
-
-        function triggerCartridgeToggle() {
-          const app = window.taserApp;
-          ensureAppArmedForInput();
-          if (app && typeof app.toggleCartridge === 'function') {
-            app.toggleCartridge();
-          } else if (typeof window.toggleCartridge === 'function') {
-            window.toggleCartridge();
-          }
-        }
-        window.triggerCartridgeToggle = triggerCartridgeToggle;
-
-        function logJoystickDebug(label) {
-          console.log('[JOYSTICK DEBUG]', label);
-          if (joystickStatusEl) {
-            joystickStatusEl.textContent = `🎮 ${label}`;
-            joystickStatusEl.style.display = 'inline-flex';
-          }
-          const logEl = document.getElementById('log');
-          if (logEl) {
-            const entry = document.createElement('div');
-            entry.innerHTML = `<span style="color:#00ffff; font-weight:bold;">🎮 ${label}</span>`;
-            logEl.prepend(entry);
-          }
-        }
-
-        function showJoystickConnectedNotice(gamepadId) {
-          if (joystickStatusEl) {
-            joystickStatusEl.textContent = '🎮 VR-Joystick ansluten';
-            joystickStatusEl.style.display = 'inline-flex';
-          }
-          const logEl = document.getElementById('log');
-          if (logEl) {
-            const entry = document.createElement('div');
-            entry.innerHTML = `<span style="color:#2ecc71; font-weight:bold;">🎮 VR-Joystick ansluten</span>${gamepadId ? ` (${gamepadId})` : ''}`;
-            logEl.prepend(entry);
-          }
-        }
-
-        // 4. Gamepad API Loop (Game Mode - M+B): läser av ALLA knappar buttons[0..15] + felsökningslogg
-        function pollGamepad() {
-          if (mainMenu && mainMenu.style.display !== 'none') return;
-          const app = window.taserApp;
-          if (!app) return;
-
-          const gamepads = navigator.getGamepads ? navigator.getGamepads() : null;
-          if (!gamepads) return;
-
-          const gp = gamepads[0] || Array.from(gamepads).find(Boolean);
-          if (!gp) return;
-
-          const now = performance.now();
-          const btnCount = Math.min(gp.buttons ? gp.buttons.length : 0, 16);
-
-          for (let i = 0; i < btnCount; i++) {
-            const btn = gp.buttons[i];
-            const isPressed = !!(btn && (btn.pressed || btn.value > 0.5));
-            const wasPressed = prevGamepadButtons[i];
-
-            if (isPressed && !wasPressed) {
-              logJoystickDebug(`Knapp[${i}] tryckt (${gp.id || 'Gamepad'})`);
-
-              if (now - lastInputTime >= DEBOUNCE_MS) {
-                lastInputTime = now;
-
-                // buttons[0] (Knapp A), buttons[6]/[7] (Trigger/OK) eller buttons[4]/[5] -> Avfyra
-                if (i === 0 || i === 4 || i === 5 || i === 6 || i === 7) {
-                  triggerFire();
-                }
-                // buttons[1] (Knapp B) eller buttons[8] (Back) -> Växla säkring
-                else if (i === 1 || i === 8) {
-                  triggerSafetyToggle();
-                }
-                // buttons[2] (Knapp C) eller buttons[3] (Knapp D) -> Varningsbåge
-                else if (i === 2 || i === 3) {
-                  triggerArc();
-                }
-                // buttons[9] / buttons[10] / buttons[11] (Select/Start/Stick) -> Växla kassett 1 <-> 2
-                else if (i === 9 || i === 10 || i === 11) {
-                  triggerCartridgeToggle();
-                }
-              }
-            }
-
-            prevGamepadButtons[i] = isPressed;
-          }
-
-          // Analog styrspak (axes[1] för avstånd)
-          if (gp.axes && gp.axes.length >= 2) {
-            const rawY = gp.axes[1] || 0;
-            const axY = Math.abs(rawY) > 0.2 ? rawY : 0;
-
-            if (axY !== 0) {
-              app.currentDistance = Math.max(1.0, Math.min(7.5, (app.currentDistance || 3.0) + axY * 0.04));
-              app.updateAimVisuals();
-            }
-          }
-        }
-        window.pollGamepad = pollGamepad;
-
-        // Anslutningsstatus för Bluetooth VR-joystick
-        window.addEventListener('gamepadconnected', (e) => {
-          console.log('[VR JOYSTICK] Ansluten:', e.gamepad.id);
-          showJoystickConnectedNotice(e.gamepad.id);
-        });
-
-        window.addEventListener('gamepaddisconnected', () => {
-          const stillConnected = navigator.getGamepads && Array.from(navigator.getGamepads()).some(Boolean);
-          if (!stillConnected && joystickStatusEl) {
-            joystickStatusEl.style.display = 'none';
-          }
-        });
-
-        if (navigator.getGamepads) {
-          const existingGp = navigator.getGamepads()[0] || Array.from(navigator.getGamepads()).find(Boolean);
-          if (existingGp) {
-            showJoystickConnectedNotice(existingGp.id);
-          }
-        }
-
-        // Universal Tangentbords- & Mediamappning + Game Mode-fallback (a, b, c, d, Enter, Space, Escape)
-        window.addEventListener('keydown', (e) => {
-          if (mainMenu && mainMenu.style.display !== 'none') return;
-          const app = window.taserApp;
-          if (!app) return;
-
-          const key = e.key || '';
-          const code = e.code || '';
-          const keyLower = key.toLowerCase();
-          const codeLower = code.toLowerCase();
-          const now = performance.now();
-
-          // Knapp A / OK-trigger: a, Enter, Space eller AudioVolumeUp -> triggerFire
-          if (
-            keyLower === 'a' ||
-            key === 'Enter' ||
-            key === ' ' ||
-            key === 'Spacebar' ||
-            code === 'Space' ||
-            key === 'AudioVolumeUp' ||
-            key === 'VolumeUp' ||
-            code === 'AudioVolumeUp' ||
-            code === 'VolumeUp' ||
-            keyLower === 'audiovolumeup' ||
-            keyLower === 'volumeup'
-          ) {
-            e.preventDefault();
-            logJoystickDebug(`Tangent[${code || key}] -> Avfyra`);
-            if (now - lastInputTime >= DEBOUNCE_MS) {
-              lastInputTime = now;
-              triggerFire();
-            }
-            return;
-          }
-
-          // Knapp B / Return: b, Escape, Backspace eller BrowserBack -> Växla säkring
-          if (
-            keyLower === 'b' ||
-            key === 'Escape' ||
-            key === 'Backspace' ||
-            key === 'BrowserBack' ||
-            key === 'GoBack' ||
-            code === 'BrowserBack' ||
-            keyLower === 'browserback'
-          ) {
-            e.preventDefault();
-            logJoystickDebug(`Tangent[${code || key}] -> Säkring`);
-            if (now - lastInputTime >= DEBOUNCE_MS) {
-              lastInputTime = now;
-              triggerSafetyToggle();
-            }
-            return;
-          }
-
-          // Knapp C / D: c, d, AudioVolumeDown eller MediaPlayPause -> triggerArc
-          if (
-            keyLower === 'c' ||
-            keyLower === 'd' ||
-            key === 'AudioVolumeDown' ||
-            key === 'VolumeDown' ||
-            key === 'MediaPlayPause' ||
-            code === 'AudioVolumeDown' ||
-            code === 'VolumeDown' ||
-            code === 'MediaPlayPause' ||
-            keyLower === 'audiovolumedown' ||
-            keyLower === 'volumedown' ||
-            codeLower === 'mediaplaypause'
-          ) {
-            e.preventDefault();
-            logJoystickDebug(`Tangent[${code || key}] -> Varningsbåge`);
-            if (now - lastInputTime >= DEBOUNCE_MS) {
-              lastInputTime = now;
-              triggerArc();
-            }
-            return;
-          }
-
-          // Väljarknapp för kassett (Q, X, Tab, MediaNextTrack, MediaPreviousTrack) -> Växla Kassett 1 <-> 2
-          if (
-            keyLower === 'q' ||
-            keyLower === 'x' ||
-            key === 'Tab' ||
-            key === 'MediaNextTrack' ||
-            key === 'MediaPreviousTrack' ||
-            code === 'MediaTrackNext' ||
-            code === 'MediaTrackPrevious'
-          ) {
-            e.preventDefault();
-            logJoystickDebug(`Tangent[${code || key}] -> Kassettbyte`);
-            if (now - lastInputTime >= DEBOUNCE_MS) {
-              lastInputTime = now;
-              triggerCartridgeToggle();
-            }
-            return;
-          }
-
-          // Styrspak upp/ner: ArrowUp / ArrowDown -> Justera avståndet till målet stegvis
-          if (key === 'ArrowUp') {
-            e.preventDefault();
-            app.currentDistance = Math.max(1.0, Number(((app.currentDistance || 3.0) - 0.2).toFixed(2)));
-            app.updateAimVisuals();
-            return;
-          }
-          if (key === 'ArrowDown') {
-            e.preventDefault();
-            app.currentDistance = Math.min(7.5, Number(((app.currentDistance || 3.0) + 0.2).toFixed(2)));
-            app.updateAimVisuals();
-            return;
-          }
-        }, { passive: false });
-
-        // KORT 1: MOBIL – LIVE AI (SKYTT)
-        function launchMobileMode(immediate = false) {
-          persistLauncherChoice('mobile');
-          appMode = 'mobile';
-          currentMode = 'mobile';
-          window.appMode = appMode;
-          window.currentMode = currentMode;
-
-          document.documentElement.classList.remove('vr-headset-mode', 'vr-active', 'camera-active', 'live-ai-active', 'live-ar-active', 'ar-active', 'webxr-mode', 'ar-combat-mode');
-          document.body.classList.remove('vr-headset-mode', 'vr-active', 'camera-active', 'live-ai-active', 'live-ar-active', 'ar-active', 'webxr-mode', 'ar-combat-mode');
-          const mcMobile = document.getElementById('main-container');
-          if (mcMobile) mcMobile.classList.remove('ar-combat-mode', 'live-ar-active');
-          const scMobile = document.querySelector('.sim-controls');
-          if (scMobile) scMobile.classList.remove('ar-combat-mode', 'live-ar-active');
-
-          if (typeof window.stopHandTracking === 'function') {
-            window.stopHandTracking();
-          }
-          stopCameraPassThrough();
-
-          if (window.taserApp) {
-            if (window.taserApp.xr && window.taserApp.xr.xrSession) {
-              window.taserApp.xr.endXRSession().catch(() => {});
-            }
-            window.taserApp.disableStereoVR();
-            if (window.taserApp.scene) {
-              window.taserApp.scene.disableARMode();
-            }
-            window.taserApp.updateProjectors();
-            if (typeof window.taserApp.initGyro === 'function') {
-              window.taserApp.initGyro(true);
-            }
-          }
-
-          if (window.location.search.includes('menu=1') && window.history && window.history.replaceState) {
-            try {
-              window.history.replaceState(null, '', window.location.pathname);
-            } catch (_) {}
-          }
-
-          hideLauncherSmooth(immediate);
-          if (btnBackMenu) btnBackMenu.style.display = 'inline-flex';
-          window.dispatchEvent(new Event('resize'));
-        }
-        if (btnMobile) {
-          bindInstantAction(btnMobile, () => launchMobileMode(false));
-        }
-
-        // KORT 2: VR / AR-HEADSET (SKYTT) -> Navigerar direkt till ./vr.html
-        if (btnVr) {
-          bindInstantAction(btnVr, () => {
-            persistLauncherChoice('vr');
-            window.location.href = './vr.html';
-          });
-        }
-
-        // TILLBAKAKNAPP / BYT LÄGE — Stänger av alla kameraströmmar, pausar handspårning och visar startmenyn igen
-        async function returnToModeLauncher() {
-            // 1. Avsluta eventuell pågående VR/XR-session och Live AI
-            if (window.taserApp && window.taserApp.xr && window.taserApp.xr.xrSession) {
-              try {
-                await window.taserApp.xr.endXRSession();
-              } catch (e) {}
-            }
-            if (window.taserApp && window.taserApp.aiPose) {
-              try {
-                window.taserApp.aiPose.stop();
-              } catch (e) {}
-            }
-
-            // 2. Stäng av alla kameraströmmar (getTracks().forEach(t => t.stop())) och pausa handspårning
-            if (typeof window.stopHandTracking === 'function') {
-              window.stopHandTracking();
-            }
-            stopCameraPassThrough();
-
-            // 3. Återställ skärmorientering och avsluta helskärmsläge om aktivt
-            try {
-              if (screen.orientation && screen.orientation.unlock) {
-                screen.orientation.unlock();
-              }
-            } catch (_) {}
-
-            if (document.fullscreenElement && document.exitFullscreen) {
-              document.exitFullscreen().catch(() => {});
-            }
-
-            // 4. Återställ normal kamera, mörk 3D-scen och ursprungligt gränssnitt
-            appMode = 'mobile';
-            currentMode = 'mobile';
-            window.appMode = appMode;
-            window.currentMode = currentMode;
-
-            document.documentElement.classList.remove('vr-headset-mode', 'vr-active', 'camera-active', 'live-ai-active', 'live-ar-active', 'ar-active', 'webxr-mode', 'ar-combat-mode', 'xr-placing', 'function-check-active');
-            document.body.classList.remove('vr-headset-mode', 'vr-active', 'camera-active', 'live-ai-active', 'live-ar-active', 'ar-active', 'webxr-mode', 'ar-combat-mode', 'xr-placing', 'function-check-active');
-
-            const mainContainer = document.getElementById('main-container');
-            if (mainContainer) mainContainer.classList.remove('ar-combat-mode', 'live-ar-active');
-            const simControls = document.querySelector('.sim-controls');
-            if (simControls) simControls.classList.remove('ar-combat-mode', 'live-ar-active');
-
-            const stdEl = document.getElementById('standard-controls');
-            if (stdEl) stdEl.style.display = 'block';
-            const btnPlaceXr = document.getElementById('btn-place-xr');
-            if (btnPlaceXr) btnPlaceXr.style.display = 'none';
-            const roomBadgeMenu = document.getElementById('live-ar-room-badge');
-            if (roomBadgeMenu) {
-              roomBadgeMenu.style.display = 'none';
-              roomBadgeMenu.classList.remove('hit-sent');
-            }
-            if (window.taserApp) {
-              window.taserApp.liveARRoomCode = null;
-            }
-            const hint = document.getElementById('place-hint');
-            if (hint) hint.classList.remove('visible');
-
-            window.isFiring = false;
-            window.isPlacing = false;
-            if (window.state) {
-              window.state.functionCheckMode = false;
-              window.state.isSafe = true;
-              window.state.isFiring = false;
-              window.state.activeCartridge = 1;
-            }
-            const warnBtnEl = document.getElementById('btn-warn');
-            if (warnBtnEl) {
-              warnBtnEl.classList.remove('active-funk');
-              warnBtnEl.style.borderColor = '';
-              warnBtnEl.style.boxShadow = '';
-            }
-            const btnWebXrReset = document.getElementById('btn-webxr');
-            if (btnWebXrReset) {
-              btnWebXrReset.textContent = '🌐 WebXR';
-              btnWebXrReset.style.backgroundColor = '';
-            }
-            document.querySelectorAll('.scenario-btn').forEach((b) => {
-              b.classList.remove('active-press', 'is-loading');
-              if (b.dataset.origHtml) b.innerHTML = b.dataset.origHtml;
-            });
-            if (window.taserApp) {
-              if (window.taserApp.fsm) {
-                window.taserApp.fsm.functionCheckMode = false;
-                window.taserApp.fsm.isFunkLocked = false;
-              }
-              window.taserApp.tilt = 0;
-              if (window.state) window.state.tilt = 0;
-              window.taserApp.isGameOver = false;
-              window.taserApp.hideFailOverlay();
-              if (window.taserApp.xr) {
-                window.taserApp.xr.isPlacing = false;
-                window.taserApp.xr.placeMode = false;
-                window.taserApp.xr.figureLocked = true;
-              }
-              window.taserApp.disableStereoVR();
-              if (window.taserApp.scene) {
-                window.taserApp.scene.disableARMode();
-                window.taserApp.scene.clearWiresAndDarts();
-                window.taserApp.scene.resetTarget();
-                window.taserApp.scene.set3DVisibility(true);
-              }
-              const tLabelMenu = document.getElementById('target-label');
-              if (tLabelMenu) {
-                tLabelMenu.textContent = 'PERSON (3D)';
-                tLabelMenu.classList.remove('armed');
-              }
-              window.taserApp.stopScenario();
-              window.taserApp.updateDisplay();
-              window.taserApp.updateProjectors();
-            }
-
-            // 5. Dölj tillbakaknappen och visa startmenyn igen
-            if (btnBackMenu) btnBackMenu.style.display = 'none';
-            showLauncherOverlay();
-            setTimeout(() => window.dispatchEvent(new Event('resize')), 50);
-        }
-
-        if (btnBackMenu) {
-          bindInstantAction(btnBackMenu, returnToModeLauncher);
-        }
-        if (btnSwitchRole) {
-          bindInstantAction(btnSwitchRole, returnToModeLauncher);
-        }
-
-        // Kontrollera "Kom ihåg mitt val" samt URL-parametern ?menu=1
-        try {
-          const urlParams = new URLSearchParams(window.location.search);
-          const forceMenu = urlParams.get('menu') === '1';
-          const remember = localStorage.getItem(LAUNCHER_REMEMBER_KEY) === '1';
-          const savedMode = localStorage.getItem(LAUNCHER_MODE_KEY);
-          if (!forceMenu && remember && savedMode) {
-            if (savedMode === 'vr') {
-              window.location.replace('./vr.html');
-            } else if (savedMode === 'mobile') {
-              launchMobileMode(true);
-            } else if (savedMode === 'marker') {
-              window.__taserAutoOpenMarker = true;
-              hideLauncherSmooth(true);
-            }
-          }
-        } catch (_) {}
-      })();
-    </script>
+    <script src="./js/mobile-launcher.js?v=13"></script>
 
     <!-- FAS 3 & 4: 3D-MODELL (GLTFLoader), MEDIAPIPE HANDS, CID-OVERLAY, MUZZLE POINT & KASSETT-STATE MACHINE -->
     <script>
@@ -4545,434 +4769,7 @@
     </script>
 
     <!-- FIREBASE FIRESTORE REALTIDSKOPPLING (SKYTT <-> MARKÖR) -->
-    <script type="module">
-      import { initializeApp } from 'https://www.gstatic.com/firebasejs/13.3.0/firebase-app.js';
-      import { getFirestore, doc, setDoc, onSnapshot, updateDoc } from 'https://www.gstatic.com/firebasejs/13.3.0/firebase-firestore.js';
-
-      const firebaseConfig = {
-        apiKey: "AIzaSyAPFH0oFUQmRv-7Aniyk3Mis9M5uWC6vqg",
-        authDomain: "taser-2d020.firebaseapp.com",
-        projectId: "taser-2d020",
-        storageBucket: "taser-2d020.firebasestorage.app",
-        messagingSenderId: "282411053779",
-        appId: "1:282411053779:web:2614029af3a43caf67da26",
-        measurementId: "G-S8Z8SDRRR8"
-      };
-
-      const firebaseApp = initializeApp(firebaseConfig);
-      const db = getFirestore(firebaseApp);
-
-      // Exponera hjälpare till js/app.js för Live AR-skyttens sessionshantering
-      window.taserFirebase = {
-        db,
-        async createSession(roomCode) {
-          const code = String(roomCode || '').trim();
-          if (!code) return false;
-          try {
-            await setDoc(doc(db, 'sessions', code), {
-              createdAt: Date.now(),
-              hitTimestamp: 0
-            });
-            return true;
-          } catch (err) {
-            console.warn('[FIREBASE] Kunde inte skapa session:', err);
-            return false;
-          }
-        },
-        async reportLiveHit(roomCode) {
-          const code = String(roomCode || '').trim();
-          if (!code) return false;
-          const payload = {
-            hitTimestamp: Date.now(),
-            status: 'HIT'
-          };
-          try {
-            await updateDoc(doc(db, 'sessions', code), payload);
-            return true;
-          } catch (err) {
-            try {
-              await setDoc(doc(db, 'sessions', code), { createdAt: Date.now(), ...payload }, { merge: true });
-              return true;
-            } catch (err2) {
-              console.warn('[FIREBASE] Kunde inte skicka träff:', err2);
-              return false;
-            }
-          }
-        }
-      };
-
-      // Markör-läge (Målperson) logik
-      (function initMarkerMode() {
-        const mainMenu = document.getElementById('mode-launcher-overlay');
-        const btnOpenMarker = document.getElementById('menu-btn-marker');
-        const markerOverlay = document.getElementById('marker-overlay');
-        const setupView = document.getElementById('marker-setup-view');
-        const readyView = document.getElementById('marker-ready-view');
-        const codeInput = document.getElementById('marker-code-input');
-        const errorMsg = document.getElementById('marker-error-msg');
-        const btnConnect = document.getElementById('btn-marker-connect');
-        const btnBackMenu = document.getElementById('btn-marker-back-menu');
-        const btnLeave = document.getElementById('btn-marker-leave');
-        const activeCodeEl = document.getElementById('marker-active-code');
-        const statusTextEl = document.getElementById('marker-status-text');
-        const subStatusEl = document.getElementById('marker-substatus');
-
-        let unsubscribeSession = null;
-        let wakeLockSentinel = null;
-        let markerAudioCtx = null;
-        let silentKeepAliveAudio = null;
-        let hitResetTimer = null;
-        let markerPulseInterval = null;
-        let markerBuzzOsc = null;
-        let markerBuzzGain = null;
-        let isMarkerConnected = false;
-
-        function unlockMarkerAudioAndHaptics() {
-          try {
-            const AudioCtx = window.AudioContext || window.webkitAudioContext;
-            if (AudioCtx) {
-              if (!markerAudioCtx) {
-                markerAudioCtx = new AudioCtx();
-              }
-              if (markerAudioCtx.state === 'suspended') {
-                markerAudioCtx.resume().catch(() => {});
-              }
-              // Tyst 1-sample-puls så webbläsaren låser upp ljud vid användarklicket
-              const buf = markerAudioCtx.createBuffer(1, 1, markerAudioCtx.sampleRate);
-              const src = markerAudioCtx.createBufferSource();
-              src.buffer = buf;
-              src.connect(markerAudioCtx.destination);
-              src.start(0);
-            }
-          } catch (_) {}
-
-          try {
-            if (!silentKeepAliveAudio) {
-              const silentWav = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
-              silentKeepAliveAudio = new Audio(silentWav);
-              silentKeepAliveAudio.loop = true;
-              silentKeepAliveAudio.volume = 0.01;
-            }
-            silentKeepAliveAudio.play().catch(() => {});
-          } catch (_) {}
-
-          try {
-            if (navigator.vibrate) {
-              navigator.vibrate(20);
-            }
-          } catch (_) {}
-        }
-
-        function stopMarkerTaserAudio() {
-          if (markerPulseInterval) {
-            clearInterval(markerPulseInterval);
-            markerPulseInterval = null;
-          }
-          if (markerBuzzOsc && markerBuzzGain && markerAudioCtx) {
-            try {
-              markerBuzzGain.gain.setTargetAtTime(0.0001, markerAudioCtx.currentTime, 0.02);
-              markerBuzzOsc.stop(markerAudioCtx.currentTime + 0.05);
-            } catch (_) {}
-          }
-          markerBuzzOsc = null;
-          markerBuzzGain = null;
-        }
-
-        function playMarkerTaserSound5Seconds() {
-          stopMarkerTaserAudio();
-          try {
-            const AudioCtx = window.AudioContext || window.webkitAudioContext;
-            if (!markerAudioCtx && AudioCtx) {
-              markerAudioCtx = new AudioCtx();
-            }
-            if (!markerAudioCtx) return;
-            if (markerAudioCtx.state === 'suspended') {
-              markerAudioCtx.resume().catch(() => {});
-            }
-
-            const ctx = markerAudioCtx;
-            const now = ctx.currentTime;
-
-            // Bas-brum (sågstand 60 Hz för Taser-transformator)
-            markerBuzzOsc = ctx.createOscillator();
-            markerBuzzGain = ctx.createGain();
-            markerBuzzOsc.type = 'sawtooth';
-            markerBuzzOsc.frequency.setValueAtTime(62, now);
-            markerBuzzGain.gain.setValueAtTime(0.45, now);
-            markerBuzzOsc.connect(markerBuzzGain);
-            markerBuzzGain.connect(ctx.destination);
-            markerBuzzOsc.start(now);
-
-            // Förgenerera kort smatter-brusbuffert för tydliga elektriska pulser (~20 Hz)
-            const burstLen = Math.max(1, Math.floor(ctx.sampleRate * 0.032));
-            const noiseBuffer = ctx.createBuffer(1, burstLen, ctx.sampleRate);
-            const chData = noiseBuffer.getChannelData(0);
-            for (let i = 0; i < burstLen; i++) {
-              chData[i] = (Math.random() * 2 - 1) * Math.exp(-i / (burstLen * 0.3));
-            }
-
-            const firePulse = () => {
-              if (!markerAudioCtx || markerAudioCtx.state === 'closed') return;
-              try {
-                const t = markerAudioCtx.currentTime;
-
-                // Smattrande högspänningsgnista via noise + bandpass
-                const noiseSrc = markerAudioCtx.createBufferSource();
-                noiseSrc.buffer = noiseBuffer;
-                const bp = markerAudioCtx.createBiquadFilter();
-                bp.type = 'bandpass';
-                bp.frequency.setValueAtTime(2400 + Math.random() * 1400, t);
-                bp.Q.setValueAtTime(2.2, t);
-                const ng = markerAudioCtx.createGain();
-                ng.gain.setValueAtTime(0.95, t);
-                ng.gain.exponentialRampToValueAtTime(0.01, t + 0.03);
-                noiseSrc.connect(bp);
-                bp.connect(ng);
-                ng.connect(markerAudioCtx.destination);
-                noiseSrc.start(t);
-                noiseSrc.stop(t + 0.032);
-
-                // Tydlig oscillator-knäpp (square) som hörs klart även ur ficka
-                const clickOsc = markerAudioCtx.createOscillator();
-                const clickGain = markerAudioCtx.createGain();
-                clickOsc.type = 'square';
-                clickOsc.frequency.setValueAtTime(1400 + Math.random() * 900, t);
-                clickOsc.frequency.exponentialRampToValueAtTime(180, t + 0.025);
-                clickGain.gain.setValueAtTime(0.55, t);
-                clickGain.gain.exponentialRampToValueAtTime(0.005, t + 0.026);
-                clickOsc.connect(clickGain);
-                clickGain.connect(markerAudioCtx.destination);
-                clickOsc.start(t);
-                clickOsc.stop(t + 0.028);
-
-                if (markerBuzzOsc && markerBuzzGain) {
-                  markerBuzzOsc.frequency.setValueAtTime(55 + Math.random() * 55, t);
-                  markerBuzzGain.gain.setValueAtTime(0.35 + Math.random() * 0.25, t);
-                }
-              } catch (_) {}
-            };
-
-            firePulse();
-            markerPulseInterval = setInterval(firePulse, 50);
-
-            setTimeout(() => {
-              stopMarkerTaserAudio();
-            }, 5000);
-          } catch (err) {
-            console.warn('[MARKÖR LJUD] Kunde inte spela upp Taser-ljud:', err);
-          }
-        }
-
-        function triggerMarkerHitEffect() {
-          if (hitResetTimer) {
-            clearTimeout(hitResetTimer);
-            hitResetTimer = null;
-          }
-
-          // 1. Vibration i 5 sekunder
-          if (navigator.vibrate) {
-            try {
-              navigator.vibrate([5000]);
-            } catch (_) {}
-          }
-
-          // 2. Elektriskt Taser-ljud (smattrande pulser) i 5 sekunder
-          playMarkerTaserSound5Seconds();
-
-          // 3. Röd blinkande skärm + stor text
-          if (markerOverlay) markerOverlay.classList.add('marker-hit-active');
-          if (statusTextEl) statusTextEl.textContent = '⚡ TRÄFFAD (KMI)!';
-          if (subStatusEl) subStatusEl.textContent = '5 sekunders NMI-cykel aktiv — vibration och ljudeffekt körs!';
-
-          hitResetTimer = setTimeout(() => {
-            if (markerOverlay) markerOverlay.classList.remove('marker-hit-active');
-            if (isMarkerConnected) {
-              if (statusTextEl) statusTextEl.textContent = '🟢 REDO - LÄGG TELEFONEN I FICKAN';
-              if (subStatusEl) subStatusEl.textContent = 'Väntar på nästa träffsignal från skytten...';
-            }
-          }, 5000);
-        }
-
-        async function requestScreenWakeLock() {
-          if (!('wakeLock' in navigator) || typeof navigator.wakeLock.request !== 'function') {
-            return false;
-          }
-          try {
-            wakeLockSentinel = await navigator.wakeLock.request('screen');
-            wakeLockSentinel.addEventListener('release', () => {
-              wakeLockSentinel = null;
-            });
-            return true;
-          } catch (err) {
-            console.warn('[WAKE LOCK] Kunde inte aktivera wakeLock:', err);
-            return false;
-          }
-        }
-
-        document.addEventListener('visibilitychange', () => {
-          if (document.visibilityState === 'visible' && isMarkerConnected && !wakeLockSentinel) {
-            requestScreenWakeLock();
-          }
-        });
-
-        function cleanupMarkerMode() {
-          isMarkerConnected = false;
-          if (unsubscribeSession) {
-            try { unsubscribeSession(); } catch (_) {}
-            unsubscribeSession = null;
-          }
-          if (hitResetTimer) {
-            clearTimeout(hitResetTimer);
-            hitResetTimer = null;
-          }
-          stopMarkerTaserAudio();
-          if (navigator.vibrate) {
-            try { navigator.vibrate(0); } catch (_) {}
-          }
-          if (silentKeepAliveAudio) {
-            try { silentKeepAliveAudio.pause(); } catch (_) {}
-          }
-          if (wakeLockSentinel) {
-            try { wakeLockSentinel.release(); } catch (_) {}
-            wakeLockSentinel = null;
-          }
-          if (markerOverlay) markerOverlay.classList.remove('marker-hit-active');
-          if (setupView) setupView.style.display = 'block';
-          if (readyView) readyView.style.display = 'none';
-          if (errorMsg) errorMsg.style.display = 'none';
-        }
-
-        if (codeInput) {
-          codeInput.addEventListener('input', () => {
-            codeInput.value = codeInput.value.replace(/\D/g, '').slice(0, 4);
-            if (errorMsg) errorMsg.style.display = 'none';
-          });
-        }
-
-        function openMarkerOverlayView(immediate = false) {
-          if (typeof window.__taserPersistLauncherChoice === 'function') {
-            window.__taserPersistLauncherChoice('marker');
-          }
-          cleanupMarkerMode();
-          if (typeof window.__taserHideLauncherSmooth === 'function') {
-            window.__taserHideLauncherSmooth(immediate);
-          } else if (mainMenu) {
-            mainMenu.style.display = 'none';
-          }
-          if (markerOverlay) markerOverlay.style.display = 'flex';
-          if (window.location.search.includes('menu=1') && window.history && window.history.replaceState) {
-            try {
-              window.history.replaceState(null, '', window.location.pathname);
-            } catch (_) {}
-          }
-          if (codeInput) {
-            codeInput.value = '';
-            setTimeout(() => codeInput.focus(), 80);
-          }
-        }
-
-        if (btnOpenMarker) {
-          if (typeof window.__taserBindInstantAction === 'function') {
-            window.__taserBindInstantAction(btnOpenMarker, () => openMarkerOverlayView(false));
-          } else {
-            btnOpenMarker.addEventListener('click', () => openMarkerOverlayView(false));
-          }
-        }
-
-        if (window.__taserAutoOpenMarker) {
-          openMarkerOverlayView(true);
-        }
-
-        if (btnBackMenu) {
-          btnBackMenu.addEventListener('click', () => {
-            cleanupMarkerMode();
-            if (markerOverlay) markerOverlay.style.display = 'none';
-            if (typeof window.__taserShowLauncherOverlay === 'function') {
-              window.__taserShowLauncherOverlay();
-            } else if (mainMenu) {
-              mainMenu.style.display = 'flex';
-            }
-          });
-        }
-
-        if (btnLeave) {
-          btnLeave.addEventListener('click', () => {
-            cleanupMarkerMode();
-            if (markerOverlay) markerOverlay.style.display = 'none';
-            if (typeof window.__taserShowLauncherOverlay === 'function') {
-              window.__taserShowLauncherOverlay();
-            } else if (mainMenu) {
-              mainMenu.style.display = 'flex';
-            }
-          });
-        }
-
-        if (btnConnect) {
-          btnConnect.addEventListener('click', async () => {
-            const code = codeInput ? codeInput.value.replace(/\D/g, '').trim() : '';
-            if (!/^\d{4}$/.test(code)) {
-              if (errorMsg) errorMsg.style.display = 'block';
-              return;
-            }
-            if (errorMsg) errorMsg.style.display = 'none';
-
-            // Lås upp Web Audio & vibration direkt vid användarklick
-            unlockMarkerAudioAndHaptics();
-
-            // Förhindra att skärmen slocknar i fickan
-            const wakeOk = await requestScreenWakeLock();
-
-            isMarkerConnected = true;
-            if (activeCodeEl) activeCodeEl.textContent = code;
-            if (setupView) setupView.style.display = 'none';
-            if (readyView) readyView.style.display = 'block';
-            if (statusTextEl) statusTextEl.textContent = '🟢 REDO - LÄGG TELEFONEN I FICKAN';
-            if (subStatusEl) {
-              subStatusEl.textContent = wakeOk
-                ? 'Skärmlås (Wake Lock) & ljud aktivt. Lyssnar i realtid...'
-                : 'Ljud & realtidslyssning aktivt. Väntar på träffsignal...';
-            }
-
-            if (unsubscribeSession) {
-              try { unsubscribeSession(); } catch (_) {}
-              unsubscribeSession = null;
-            }
-
-            const connectTime = Date.now();
-            let initialSnapshotHandled = false;
-            let lastHandledHitTs = 0;
-
-            const sessionDocRef = doc(db, 'sessions', code);
-            unsubscribeSession = onSnapshot(sessionDocRef, (snap) => {
-              if (!isMarkerConnected) return;
-              const data = snap.exists() ? snap.data() : null;
-              const hitTs = data && typeof data.hitTimestamp === 'number' ? data.hitTimestamp : 0;
-
-              if (!initialSnapshotHandled) {
-                initialSnapshotHandled = true;
-                if (hitTs > 0 && hitTs >= connectTime) {
-                  lastHandledHitTs = hitTs;
-                  triggerMarkerHitEffect();
-                } else {
-                  lastHandledHitTs = hitTs;
-                }
-                return;
-              }
-
-              if (hitTs > 0 && hitTs > lastHandledHitTs) {
-                lastHandledHitTs = hitTs;
-                triggerMarkerHitEffect();
-              }
-            }, (err) => {
-              console.warn('[FIRESTORE MARKÖR] Lyssningsfel:', err);
-              if (subStatusEl) {
-                subStatusEl.textContent = 'Anslutningsvarning — kontrollerar nätverk...';
-              }
-            });
-          });
-        }
-      })();
-    </script>
+    <script type="module" src="./js/firebase-sync.js?v=13"></script>
 
 </body>
 </html>

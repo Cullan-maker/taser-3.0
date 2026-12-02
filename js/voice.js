@@ -50,9 +50,16 @@ export class TaserVoice {
         const result = event.results[lastResultIndex];
         if (!result || !result[0]) return;
 
-        // Evaluera främsta alternativet (eller bästa matchning bland maxAlternatives)
-        const transcript = result[0].transcript.trim();
-        this.processTranscript(transcript);
+        // Prova alla alternativ (maxAlternatives = 3) och välj första som matchar ett betvingande kommando
+        let chosenTranscript = result[0].transcript.trim();
+        for (let i = 0; i < result.length; i++) {
+          const alt = result[i] && result[i].transcript ? result[i].transcript.trim() : '';
+          if (alt && this.matchTranscript(alt).command) {
+            chosenTranscript = alt;
+            break;
+          }
+        }
+        this.processTranscript(chosenTranscript);
       };
 
       this.recognition.onerror = (event) => {
@@ -170,7 +177,7 @@ export class TaserVoice {
       this.isListening = true;
       this.recognition.start();
       this.notifyStatus(true, 'Lyssnar...');
-      this.log("🎙️ <span style='color:#2ecc71; font-weight:bold;'>Röststyrning aktiv ('sv-SE').</span> Ropa: <i>'El, el, el!'</i>, <i>'Polis, stanna!'</i>, <i>'Släpp vapnet!'</i>, <i>'Backa!'</i>, <i>'Händerna upp!'</i>, <i>'Lägg dig ner!'</i> eller vapenkommandon (<i>'Osäkra'</i>, <i>'Säkra'</i>, <i>'Avfyra'</i>, <i>'Ladda om'</i>).");
+      this.log("🎙️ <span style='color:#2ecc71; font-weight:bold;'>Röststyrning aktiv ('sv-SE').</span> Betvinga t.ex.: <i>'Polis, stanna!'</i>, <i>'El, el, el!'</i>, <i>'Släpp kofoten/kniven/basebollträet!'</i>, <i>'Rör dig inte!'</i>, <i>'Backa!'</i>, <i>'Ner på knä!'</i>, <i>'Händerna på ryggen!'</i>, <i>'Lägg dig ner!'</i>, <i>'Lugna ner dig!'</i>.");
       return true;
     } catch (e) {
       this.isListening = true;
@@ -206,22 +213,40 @@ export class TaserVoice {
     }
   }
 
-  processTranscript(transcript) {
-    if (!transcript) return;
-    const raw = transcript.trim();
+  detectMentionedWeapon(lower) {
+    if (/(?:kofot(?:en)?|bräckjärn(?:et)?|brytjärn(?:et)?)/i.test(lower)) return 'CROWBAR';
+    if (/(?:basebollträ(?:et)?|baseballträ(?:et)?|bollträ(?:et)?|slagträ(?:et)?|trä(?:et)?)/i.test(lower)) return 'BASEBALL_BAT';
+    if (/(?:hammare(?:n)?|slägge|slägga(?:n)?)/i.test(lower)) return 'HAMMER';
+    if (/(?:yxa(?:n)?|handyxa(?:n)?)/i.test(lower)) return 'AXE';
+    if (/(?:batong(?:en)?|järnrör(?:et)?|rör(?:et)?|påk(?:en)?)/i.test(lower)) return 'BATON';
+    if (/(?:kniv(?:en)?|blad(?:et)?)/i.test(lower)) return 'KNIFE';
+    return null;
+  }
+
+  matchTranscript(transcript) {
+    if (!transcript) return { command: null, raw: '', mentionedWeapon: null };
+    const raw = String(transcript).trim();
     const lower = raw.toLowerCase();
-    this.log(`🗣️ Polisen: <i>"${raw}"</i>`);
+    const mentionedWeapon = this.detectMentionedWeapon(lower);
 
     // --- 1. VAPENKOMMANDON VIA RÖST (Osäkra, Säkra, Avfyra, Ladda om) ---
     // Kontrollera "osäkra" FÖRE "säkra" så "osäkra" aldrig misstolkas som "säkra"
     const isOsakra = /\b(?:osäkra|osäkrat|osäkra\s+vapnet|avlägsna\s+säkring)\b/i.test(lower);
     const isSakra = !isOsakra && /\b(?:säkra|säkrat|säkra\s+vapnet|sätt\s+på\s+säkring)\b/i.test(lower);
-    const isAvfyra = /\b(?:avfyra|skjut|eld)\b/i.test(lower);
+
+    // Varningsrop om skott ("Stanna annars skjuter jag!", "Jag skjuter!", "Sista varningen!") får INTE råka avfyra vapnet
+    const isVarningSkjuter =
+      /(?:annars\s+(?:skjuter|använder)\s+jag|jag\s+skjuter|kommer\s+(?:att\s+)?skjuta|sista\s+varning(?:en)?|varnar\s+dig)/i.test(lower);
+
+    const isAvfyra = !isVarningSkjuter &&
+      !/skjut\s+inte/i.test(lower) &&
+      /\b(?:avfyra|skjut|eld)\b/i.test(lower);
+
     const isLaddaOm = /\b(?:ladda\s+om|omladda|omladdning|byt\s+kassett|ny\s+kassett)\b/i.test(lower) ||
       (lower === 'ladda');
 
     // --- 2. TAKTISKA SCENARIO TRIGGERS ---
-    const regexStartScenario = /(?:starta|påbörja|aktivera|kör)\s+(?:angrepp|scenario|anfall)|(?:kom\s+då|börja|kör\s+igång)/i;
+    const regexStartScenario = /(?:starta|påbörja|aktivera|kör)\s+(?:angrepp|scenario|anfall)|(?:kom\s+då|kör\s+igång)/i;
     const isStartScenario = regexStartScenario.test(lower) ||
       lower.includes('starta angrepp') ||
       lower.includes('starta scenario') ||
@@ -233,10 +258,10 @@ export class TaserVoice {
       lower.includes('avbryt angrepp') ||
       lower.includes('procedurfas');
 
-    // --- 3. VARNINGSROP FÖRE SKOTT (Svensk terminologi: "El, el, el!" + elchockvapen + beredd) ---
-    // Matchar upprepade eller fristående "el" med ordgräns (\bel\b) så vanliga ord som "eller"/"hela" inte falsktriggar
+    // --- 3. VARNINGSROP FÖRE SKOTT (Svensk polisiär terminologi) ---
     const isVarningEl = /\bel(?:\s*[,!.\-]+\s*el|\s+el)+\b/i.test(lower) ||
       /^el[!.,\s]*$/i.test(lower) ||
+      /\btaser(?:\s*[,!.\-]+\s*taser|\s+taser)?\b/i.test(lower) ||
       /\bel\s*vapen\b/i.test(lower);
 
     const regexElchock = /(?:jag\s+har\s+(?:ett\s+|en\s+)?)?(?:el[- ]?chock(?:s)?(?:[- ]?vapen)?|el[- ]?vapen)/i;
@@ -250,83 +275,112 @@ export class TaserVoice {
       (lower.includes('beredd') && lower.includes('använda')) ||
       (lower.includes('redo') && lower.includes('använda'));
 
-    // --- 4. BEFALLNINGAR SOM PÅVERKAR / STOPPAR SCENARIOT ---
-    const regexLaggDig = /(?:lägg|lagg|ligg)\s+(?:dig|er)(?:\s+ner)?/i;
-    const isLaggDigNer = regexLaggDig.test(lower) ||
-      lower.includes('lägg dig') ||
-      lower.includes('lagg dig') ||
-      lower.includes('ner på marken') ||
-      lower.includes('ligg ner') ||
-      lower.includes('på marken');
+    // --- 4. BETVINGANDE BEFALLNINGAR (Svensk polisiär betvingan) ---
+    const isLaggDigNer = /(?:lägg|lagg|ligg)\s+(?:dig|er)(?:\s+(?:ner|platt|på\s+mage|på\s+marken|på\s+golvet))?/i.test(lower) ||
+      /(?:ner\s+på\s+(?:marken|golvet|mage)|på\s+(?:marken|golvet)\s+nu|ligg\s+(?:ner|kvar|still)|stanna\s+kvar\s+på\s+marken)/i.test(lower);
 
-    const isSlappVapnet = /(?:släpp[a]?|slapp[a]?|kasta|lämna)\s+(?:vapnet|tillhygget|batongen)\b/i.test(lower) ||
-      lower.includes('släpp vapnet') ||
-      lower.includes('kasta vapnet');
+    const isNerPaKna = /(?:ner\s+på\s+knä|gå\s+ner\s+på\s+knä|sätt\s+dig\s+(?:ner|på\s+knä)|sitt\s+ner|på\s+knä\s+nu)/i.test(lower);
 
-    const isSlappKniven = /(?:släpp[a]?|slapp[a]?|kasta|lämna)\s+(?:kniven|kniv|den)\b/i.test(lower) ||
-      lower.includes('släpp kniven') ||
-      lower.includes('slapp kniven') ||
-      lower.includes('kasta kniven') ||
-      (lower.startsWith('släpp') && !isSlappVapnet && lower.length < 18);
+    const dropVerb = /(?:släpp[a]?|slapp[a]?|lägg\s+ner|lagg\s+ner|kasta(?:\s+ifrån\s+dig)?|släng(?:\s+ifrån\s+dig)?|lämna(?:\s+ifrån\s+dig)?|ner\s+med)/i;
+    const anyWeaponWord = /(?:vapn(?:et)?|vapen|tillhygg(?:et|e)?|kofot(?:en)?|bräckjärn(?:et)?|brytjärn(?:et)?|basebollträ(?:et)?|baseballträ(?:et)?|bollträ(?:et)?|slagträ(?:et)?|batong(?:en)?|hammare(?:n)?|slägge|slägga(?:n)?|yxa(?:n)?|handyxa(?:n)?|järnrör(?:et)?|rör(?:et)?|flaska(?:n)?|skiten|det\s+(?:där|genast|nu|omedelbart)|den)/i;
 
-    const isHandernaUpp = /\bhänderna\s+(?:upp|i\s+vädret)\b/i.test(lower) ||
-      /\bupp\s+med\s+händerna\b/i.test(lower) ||
-      /\bvisa\s+händerna\b/i.test(lower) ||
-      lower.includes('händerna upp');
+    const isSlappKniven = dropVerb.test(lower) && /(?:kniv(?:en)?|blad(?:et)?)/i.test(lower);
+    const isSlappVapnet = !isSlappKniven && (
+      (dropVerb.test(lower) && anyWeaponWord.test(lower)) ||
+      /^(?:släpp|slapp|kasta|släng|lägg\s+ner)(?:\s+(?:det|den|allting|allt|genast|nu|omedelbart))?[!.,\s]*$/i.test(lower)
+    );
 
-    const isBacka = /\b(?:backa|gå\s+bakåt|håll\s+avstånd|kom\s+inte\s+närmare)\b/i.test(lower);
+    const isHandernaPaRyggen =
+      /(?:händerna\s+(?:på|bakom)\s+(?:ryggen|huvudet|nacken)|lägg\s+händerna\s+(?:på|bakom)|vänd\s+dig\s+om|titta\s+bort)/i.test(lower);
 
-    const isPolisStanna = /\bpolis[,!.\s]+(?:stanna|stopp)\b/i.test(lower) ||
-      (lower.includes('polis') && /\b(?:stanna|stopp)\b/i.test(lower));
+    const isHandernaUpp = !isHandernaPaRyggen && (
+      /(?:händerna\s+(?:upp|i\s+vädret|synliga|där\s+jag\s+ser)|upp\s+med\s+händerna|sträck\s+upp\s+händerna|visa\s+(?:mig\s+)?(?:dina\s+)?händerna|ta\s+ut\s+händerna\s+ur\s+fickorna|håll\s+händerna\s+synliga)/i.test(lower)
+    );
 
-    const isStanna = !isPolisStanna && /\b(?:stanna|stopp|stå\s+still|halt)\b/i.test(lower);
+    const isRorDigInte =
+      /(?:rör\s+dig\s+inte|stå\s+(?:helt\s+)?still(?:a)?|frys|inte\s+ett\s+(?:enda\s+)?steg(?:\s+till)?|stanna\s+där\s+du\s+är|bliv\s+stående|ligg\s+stilla)/i.test(lower);
 
-    let matchedCommand = null;
+    const isBacka =
+      /(?:backa(?:\s+undan|\s+nu)?|gå\s+bakåt|ta\s+(?:ett\s+|två\s+)?steg\s+(?:bakåt|tillbaka)|håll\s+avstånd(?:et)?|kom\s+inte\s+närmare|stanna\s+på\s+avstånd|håll\s+dig\s+borta)/i.test(lower);
 
-    // Evaluera i tydlig prioriteringsordning
+    const isLugnaNerDig =
+      /(?:lugna\s+ner\s+dig|ta\s+det\s+lugnt|slappna\s+av|det\s+är\s+över|gör\s+som\s+jag\s+säger|lyssna\s+på\s+mig|ingen\s+behöver\s+(?:bli\s+skadad|skadas)|prata\s+med\s+mig|vi\s+kan\s+lösa\s+(?:det|detta))/i.test(lower);
+
+    const isPolisStanna =
+      /\bpolis[,!.\s]+(?:stanna|stopp|sluta|stå\s+still|lägg\s+av|avbryt)\b/i.test(lower) ||
+      /(?:här\s+är\s+polisen|det\s+är\s+polisen|polisen\s+här)/i.test(lower) ||
+      (lower.includes('polis') && /\b(?:stanna|stopp|sluta|halt)\b/i.test(lower));
+
+    const isStanna = !isPolisStanna &&
+      /\b(?:stanna|stopp|halt|sluta(?:\s+genast|\s+nu)?|lägg\s+av|avbryt)\b/i.test(lower);
+
+    let command = null;
+
+    // Evaluera i tydlig taktisk prioriteringsordning
     if (isStartScenario) {
-      matchedCommand = 'STARTA_ANGREPP';
+      command = 'STARTA_ANGREPP';
     } else if (isStopScenario) {
-      matchedCommand = 'STOPPA_ANGREPP';
+      command = 'STOPPA_ANGREPP';
     } else if (isAvfyra) {
-      matchedCommand = 'VAPEN_AVFYRA';
+      command = 'VAPEN_AVFYRA';
     } else if (isOsakra) {
-      matchedCommand = 'VAPEN_OSAKRA';
+      command = 'VAPEN_OSAKRA';
     } else if (isSakra) {
-      matchedCommand = 'VAPEN_SAKRA';
+      command = 'VAPEN_SAKRA';
     } else if (isLaddaOm) {
-      matchedCommand = 'VAPEN_LADDA_OM';
+      command = 'VAPEN_LADDA_OM';
     } else if (isElchockVapen && isBeredd) {
-      matchedCommand = 'VARNING_FULL';
+      command = 'VARNING_FULL';
     } else if (isVarningEl) {
-      matchedCommand = 'VARNING_EL';
+      command = 'VARNING_EL';
+    } else if (isVarningSkjuter) {
+      command = 'VARNING_SKJUTER';
     } else if (isElchockVapen) {
-      matchedCommand = 'VARNING_ELCHOCKVAPEN';
+      command = 'VARNING_ELCHOCKVAPEN';
     } else if (isBeredd) {
-      matchedCommand = 'VARNING_BEREDD';
+      command = 'VARNING_BEREDD';
     } else if (isLaggDigNer) {
-      matchedCommand = 'LAGG_DIG_NER';
+      command = 'LAGG_DIG_NER';
+    } else if (isNerPaKna) {
+      command = 'NER_PA_KNA';
     } else if (isSlappKniven) {
-      matchedCommand = 'SLAPP_KNIVEN';
+      command = 'SLAPP_KNIVEN';
     } else if (isSlappVapnet) {
-      matchedCommand = 'SLAPP_VAPNET';
+      command = 'SLAPP_VAPNET';
+    } else if (isHandernaPaRyggen) {
+      command = 'HANDERNA_PA_RYGGEN';
     } else if (isHandernaUpp) {
-      matchedCommand = 'HANDERNA_UPP';
+      command = 'HANDERNA_UPP';
+    } else if (isRorDigInte) {
+      command = 'ROR_DIG_INTE';
     } else if (isBacka) {
-      matchedCommand = 'BACKA';
+      command = 'BACKA';
     } else if (isPolisStanna) {
-      matchedCommand = 'POLIS_STANNA';
+      command = 'POLIS_STANNA';
+    } else if (isLugnaNerDig) {
+      command = 'LUGNA_NER_DIG';
     } else if (isStanna) {
-      matchedCommand = 'STANNA';
+      command = 'STANNA';
     }
 
-    if (matchedCommand && typeof this.onCommand === 'function') {
-      this.onCommand(matchedCommand, raw);
+    return { command, raw, mentionedWeapon };
+  }
+
+  processTranscript(transcript) {
+    if (!transcript) return null;
+    const match = this.matchTranscript(transcript);
+    if (!match.raw) return null;
+
+    this.log(`🗣️ Polisen: <i>"${match.raw}"</i>`);
+
+    if (match.command && typeof this.onCommand === 'function') {
+      this.onCommand(match.command, match.raw, { mentionedWeapon: match.mentionedWeapon });
     }
+    return match;
   }
 
   simulateCommand(commandStr) {
-    this.processTranscript(commandStr);
+    return this.processTranscript(commandStr);
   }
 
   notifyStatus(active, label) {

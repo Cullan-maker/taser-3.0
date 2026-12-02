@@ -21,6 +21,11 @@ export class TaserScene {
     this.dummyBody = null;
     this.knifeMesh = null;
     this.batonMesh = null;
+    this.crowbarMesh = null;
+    this.baseballBatMesh = null;
+    this.hammerMesh = null;
+    this.axeMesh = null;
+    this.threatWeaponMeshes = {};
     this.placementGround = null;
     this.placementMarker = null;
 
@@ -45,7 +50,7 @@ export class TaserScene {
     this.aiPose = null; // AI-Based Person Pose & Dynamic Hitbox Engine
 
     // Procedural Bone Manipulation (Late Update arm override & threat posing)
-    this.activeThreatWeapon = 'KNIFE'; // 'KNIFE' | 'BATON' | 'FISTS'
+    this.activeThreatWeapon = 'KNIFE'; // 'KNIFE' | 'CROWBAR' | 'BASEBALL_BAT' | 'BATON' | 'HAMMER' | 'AXE' | 'FISTS'
     this.armOverrideWeight = 0.0; // 0.0 = pure walk/idle animation, 1.0 = full attack posture
     this.proceduralTime = 0.0;
     this.cachedBones = {
@@ -112,27 +117,30 @@ export class TaserScene {
     this.isSoftwareGl = this.detectSoftwareGl();
 
     this.scene = new THREE.Scene();
-    this.defaultBackground = new THREE.Color(0x050505);
+    this.defaultBackground = new THREE.Color(0x0b0f17);
+    this.defaultFog = new THREE.FogExp2(0x0b0f17, 0.036);
     this.scene.background = this.defaultBackground;
+    this.scene.fog = this.defaultFog;
 
     const width = this.container.clientWidth || 320;
     const height = this.container.clientHeight || 320;
 
-    this.camera = new THREE.PerspectiveCamera(45, width / height, 0.03, 100);
-    this.camera.position.set(0, 1.35, 3.0);
+    this.camera = new THREE.PerspectiveCamera(48, width / height, 0.03, 100);
+    this.camera.position.set(0, 1.38, 3.0);
     this.camera.lookAt(0, 1.35, 0);
 
+    this._perfProfile = 'standard';
     this.renderer = new THREE.WebGLRenderer({
       antialias: !this.isSoftwareGl,
       alpha: true,
       powerPreference: 'high-performance'
     });
-    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.75));
     this.renderer.setSize(width, height);
-    this.renderer.setClearColor(0x050505, 1);
+    this.renderer.setClearColor(0x0b0f17, 1);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.0;
+    this.renderer.toneMappingExposure = 1.08;
     this.renderer.xr.enabled = true;
 
     if (!this.isSoftwareGl) {
@@ -142,32 +150,45 @@ export class TaserScene {
 
     this.container.appendChild(this.renderer.domElement);
 
-    // Studio Environment Lighting
+    // Studio Environment Lighting (dispose temporary PMREMGenerator immediately to save GPU memory)
     this.pmremGenerator = new THREE.PMREMGenerator(this.renderer);
-    this.scene.environment = this.pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
+    const roomEnv = new RoomEnvironment();
+    this._envRenderTarget = this.pmremGenerator.fromScene(roomEnv, 0.04);
+    this.scene.environment = this._envRenderTarget.texture;
+    roomEnv.dispose();
+    this.pmremGenerator.dispose();
+    this.pmremGenerator = null;
 
-    // Ambient and Key lighting
-    const ambientLight = new THREE.AmbientLight(0xffffff, 0.25);
-    this.scene.add(ambientLight);
+    // 3-Point Tactical Studio Lighting: Cool Hemisphere Fill + Warm Key + Rim Separation
+    const hemiLight = new THREE.HemisphereLight(0x9bc4f2, 0x161a24, 0.72);
+    hemiLight.position.set(0, 12, 0);
+    this.scene.add(hemiLight);
 
-    const dirLight = new THREE.DirectionalLight(0xffffff, 2.5);
-    dirLight.position.set(5, 10, 7);
+    const dirLight = new THREE.DirectionalLight(0xfff4e0, 2.25);
+    dirLight.position.set(4.5, 9.5, 6.5);
     if (!this.isSoftwareGl) {
       dirLight.castShadow = true;
-      dirLight.shadow.camera.top = 2.5;
-      dirLight.shadow.camera.bottom = -2.5;
-      dirLight.shadow.camera.left = -2.5;
-      dirLight.shadow.camera.right = 2.5;
+      dirLight.shadow.camera.top = 3.2;
+      dirLight.shadow.camera.bottom = -3.2;
+      dirLight.shadow.camera.left = -3.2;
+      dirLight.shadow.camera.right = 3.2;
       dirLight.shadow.camera.near = 0.1;
-      dirLight.shadow.camera.far = 40;
+      dirLight.shadow.camera.far = 36;
       dirLight.shadow.bias = -0.0005;
       dirLight.shadow.normalBias = 0.02;
     }
+    this.dirLight = dirLight;
     this.scene.add(dirLight);
+
+    const rimLight = new THREE.DirectionalLight(0x5da9ff, 0.85);
+    rimLight.position.set(-4.0, 5.5, -6.5);
+    this.scene.add(rimLight);
 
     // Tactical Target Group
     this.taserGroup = new THREE.Group();
+    this.taserGroup.rotation.order = 'YXZ';
     this.taserGroup.userData.startPos = new THREE.Vector3(0, 0, 0);
+    this.mannequinBackOffset = 0.18;
     this.scene.add(this.taserGroup);
 
     // First-Person TASER Weapon Model Group (Camera-synced local space)
@@ -178,15 +199,18 @@ export class TaserScene {
     // Composite Procedural Dummy Mannequin (Fallback + Zones)
     this.setupFallbackMannequin();
 
-    // Setup Knife and Baton for threat escalation
-    this.setupKnife();
-    this.setupBaton();
+    // Setup Threat Weapons (Knife, Crowbar, Baseball Bat, Baton, Hammer, Axe)
+    this.setupThreatWeapons();
 
-    // Floor and Placement Marker
+    // Floor, Tactical Training Range & Placement Marker
     this.setupGroundAndMarker();
+    this.setupTrainingRange();
 
     // High-Voltage Warning Arc (Three.js 3D Dynamic Arc)
     this.setupWarningArc();
+
+    // Composite 12-Part First-Person 3D TASER 7 Viewmodel (FPS mode on Desktop & Mobile)
+    this.setupFPSWeaponViewmodel();
 
     // 3D Laser Raycast Sights (Dynamic dual green dots in WebXR AR space)
     this.setup3DLaserSights();
@@ -261,40 +285,103 @@ export class TaserScene {
     this.groinHitbox = groinMesh;
   }
 
+  tagThreatWeaponGroup(group) {
+    group.userData.isThreatWeapon = true;
+    group.traverse((child) => {
+      child.userData.isThreatWeapon = true;
+      if (child.isMesh) {
+        child.castShadow = true;
+        child.receiveShadow = false;
+      }
+    });
+    return group;
+  }
+
+  setupThreatWeapons() {
+    this.threatWeaponMeshes = {};
+    this.setupKnife();
+    this.setupBaton();
+    this.setupCrowbar();
+    this.setupBaseballBat();
+    this.setupHammer();
+    this.setupAxe();
+  }
+
   setupKnife() {
     const knifeGroup = new THREE.Group();
     knifeGroup.name = 'TacticalKnife';
 
-    // Bright high-visibility neon red MeshBasicMaterial as explicitly instructed
-    const neonRedMat = new THREE.MeshBasicMaterial({ color: 0xff0000 });
+    const handleMat = new THREE.MeshStandardMaterial({
+      color: 0x262f3b,
+      roughness: 0.82,
+      metalness: 0.12
+    });
+    const guardMat = new THREE.MeshStandardMaterial({
+      color: 0x94a3b8,
+      roughness: 0.28,
+      metalness: 0.85,
+      emissive: 0x334155,
+      emissiveIntensity: 0.22
+    });
+    const bladeMat = new THREE.MeshStandardMaterial({
+      color: 0xf1f5f9,
+      roughness: 0.16,
+      metalness: 0.88,
+      emissive: 0x475569,
+      emissiveIntensity: 0.34
+    });
 
     const handle = new THREE.Mesh(
-      new THREE.BoxGeometry(0.04, 0.16, 0.05),
-      neonRedMat
+      new THREE.CylinderGeometry(0.025, 0.028, 0.17, 10),
+      handleMat
     );
-    handle.position.y = -0.05;
+    handle.scale.set(0.85, 1, 1.3);
+    handle.position.y = -0.055;
     knifeGroup.add(handle);
 
+    const pommel = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.030, 0.026, 0.028, 10),
+      guardMat
+    );
+    pommel.position.y = -0.145;
+    knifeGroup.add(pommel);
+
     const guard = new THREE.Mesh(
-      new THREE.BoxGeometry(0.03, 0.02, 0.10),
-      neonRedMat
+      new THREE.BoxGeometry(0.042, 0.026, 0.125),
+      guardMat
     );
     guard.position.y = 0.035;
     knifeGroup.add(guard);
 
-    const blade = new THREE.Mesh(
-      new THREE.BoxGeometry(0.02, 0.35, 0.08),
-      neonRedMat
-    );
-    blade.position.y = 0.22;
+    // Broad, sturdy combat knife blade clearly visible from 3-7m
+    const bladeShape = new THREE.Shape();
+    bladeShape.moveTo(0, 0);
+    bladeShape.lineTo(0.068, 0);
+    bladeShape.lineTo(0.062, 0.25);
+    bladeShape.lineTo(0.016, 0.38);
+    bladeShape.lineTo(0, 0.34);
+    bladeShape.closePath();
+
+    const bladeGeo = new THREE.ExtrudeGeometry(bladeShape, {
+      depth: 0.012,
+      bevelEnabled: true,
+      bevelThickness: 0.004,
+      bevelSize: 0.004,
+      bevelSegments: 2
+    });
+    bladeGeo.translate(-0.032, 0.046, -0.006);
+    bladeGeo.rotateY(Math.PI / 2);
+    const blade = new THREE.Mesh(bladeGeo, bladeMat);
     knifeGroup.add(blade);
 
-    // Explicit high-visibility scale and position offset (hidden until active armed attack)
-    knifeGroup.scale.set(10, 10, 10);
-    knifeGroup.position.set(0.5, 0.5, 0.5);
+    knifeGroup.userData.weaponWorldScale = 1.24;
+    knifeGroup.scale.set(1.24, 1.24, 1.24);
+    knifeGroup.position.set(0.5, 1.2, 0.5);
     knifeGroup.visible = false;
 
+    this.tagThreatWeaponGroup(knifeGroup);
     this.knifeMesh = knifeGroup;
+    this.threatWeaponMeshes.KNIFE = knifeGroup;
     this.taserGroup.add(knifeGroup);
   }
 
@@ -302,29 +389,381 @@ export class TaserScene {
     const batonGroup = new THREE.Group();
     batonGroup.name = 'TacticalBaton';
 
-    const neonRedMat = new THREE.MeshBasicMaterial({ color: 0xff0000 });
+    const gripMat = new THREE.MeshStandardMaterial({
+      color: 0x1e2530,
+      roughness: 0.88,
+      metalness: 0.08
+    });
+    const shaftMat = new THREE.MeshStandardMaterial({
+      color: 0x64748b,
+      roughness: 0.26,
+      metalness: 0.84,
+      emissive: 0x334155,
+      emissiveIntensity: 0.28
+    });
+    const tipMat = new THREE.MeshStandardMaterial({
+      color: 0xf1f5f9,
+      roughness: 0.18,
+      metalness: 0.92,
+      emissive: 0x475569,
+      emissiveIntensity: 0.32
+    });
 
-    const shaft = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.03, 0.03, 0.60, 16),
-      neonRedMat
+    const grip = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.030, 0.033, 0.22, 14),
+      gripMat
     );
-    shaft.position.y = 0.22;
-    batonGroup.add(shaft);
+    grip.position.y = -0.02;
+    batonGroup.add(grip);
+
+    const collar = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.040, 0.035, 0.034, 14),
+      tipMat
+    );
+    collar.position.y = 0.095;
+    batonGroup.add(collar);
+
+    const midShaft = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.026, 0.029, 0.25, 14),
+      shaftMat
+    );
+    midShaft.position.y = 0.22;
+    batonGroup.add(midShaft);
+
+    const midBand = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.028, 0.028, 0.025, 14),
+      tipMat
+    );
+    midBand.position.y = 0.34;
+    batonGroup.add(midBand);
+
+    const topShaft = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.022, 0.025, 0.24, 14),
+      shaftMat
+    );
+    topShaft.position.y = 0.46;
+    batonGroup.add(topShaft);
 
     const tip = new THREE.Mesh(
-      new THREE.SphereGeometry(0.04, 16, 16),
-      neonRedMat
+      new THREE.SphereGeometry(0.032, 14, 14),
+      tipMat
     );
-    tip.position.y = 0.52;
+    tip.position.y = 0.59;
     batonGroup.add(tip);
 
-    // Explicit high-visibility scale and position offset
-    batonGroup.scale.set(10, 10, 10);
-    batonGroup.position.set(0.5, 0.5, 0.5);
+    batonGroup.userData.weaponWorldScale = 1.28;
+    batonGroup.scale.set(1.28, 1.28, 1.28);
+    batonGroup.position.set(0.5, 1.2, 0.5);
     batonGroup.visible = false;
 
+    this.tagThreatWeaponGroup(batonGroup);
     this.batonMesh = batonGroup;
+    this.threatWeaponMeshes.BATON = batonGroup;
     this.taserGroup.add(batonGroup);
+  }
+
+  setupCrowbar() {
+    const crowbarGroup = new THREE.Group();
+    crowbarGroup.name = 'TacticalCrowbar';
+
+    const forgedRedMat = new THREE.MeshStandardMaterial({
+      color: 0xdc2626, // Tydlig smidd röd kofot synlig på långt håll
+      roughness: 0.38,
+      metalness: 0.48,
+      emissive: 0x5c1111,
+      emissiveIntensity: 0.30
+    });
+    const bareSteelMat = new THREE.MeshStandardMaterial({
+      color: 0xf1f5f9,
+      roughness: 0.20,
+      metalness: 0.90,
+      emissive: 0x475569,
+      emissiveIntensity: 0.32
+    });
+
+    // Heavy hexagonal steel shaft + bold curved gooseneck J-hook
+    const hookCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, -0.16, 0),
+      new THREE.Vector3(0, 0.06, 0),
+      new THREE.Vector3(0, 0.48, 0),
+      new THREE.Vector3(0, 0.62, 0.065),
+      new THREE.Vector3(0, 0.60, 0.175),
+      new THREE.Vector3(0, 0.49, 0.195)
+    ]);
+    const barGeo = new THREE.TubeGeometry(hookCurve, 26, 0.024, 6, false);
+    const barMesh = new THREE.Mesh(barGeo, forgedRedMat);
+    crowbarGroup.add(barMesh);
+
+    // Flattened bare steel claw prying tip (two thick prongs on hook end)
+    const clawLeft = new THREE.Mesh(
+      new THREE.BoxGeometry(0.015, 0.082, 0.028),
+      bareSteelMat
+    );
+    clawLeft.position.set(-0.016, 0.46, 0.205);
+    clawLeft.rotation.x = 0.28;
+    crowbarGroup.add(clawLeft);
+
+    const clawRight = new THREE.Mesh(
+      new THREE.BoxGeometry(0.015, 0.082, 0.028),
+      bareSteelMat
+    );
+    clawRight.position.set(0.016, 0.46, 0.205);
+    clawRight.rotation.x = 0.28;
+    crowbarGroup.add(clawRight);
+
+    // Angled bare steel chisel tip at lower end
+    const chisel = new THREE.Mesh(
+      new THREE.BoxGeometry(0.048, 0.105, 0.018),
+      bareSteelMat
+    );
+    chisel.position.set(0, -0.20, -0.018);
+    chisel.rotation.x = 0.35;
+    crowbarGroup.add(chisel);
+
+    crowbarGroup.userData.weaponWorldScale = 1.26;
+    crowbarGroup.scale.set(1.26, 1.26, 1.26);
+    crowbarGroup.position.set(0.5, 1.2, 0.5);
+    crowbarGroup.visible = false;
+
+    this.tagThreatWeaponGroup(crowbarGroup);
+    this.crowbarMesh = crowbarGroup;
+    this.threatWeaponMeshes.CROWBAR = crowbarGroup;
+    this.taserGroup.add(crowbarGroup);
+  }
+
+  setupBaseballBat() {
+    const batGroup = new THREE.Group();
+    batGroup.name = 'TacticalBaseballBat';
+
+    const ashWoodMat = new THREE.MeshStandardMaterial({
+      color: 0xe2b174, // Ljus tydlig askträ-finish
+      roughness: 0.42,
+      metalness: 0.04,
+      emissive: 0x4a2f12,
+      emissiveIntensity: 0.24
+    });
+    const gripTapeMat = new THREE.MeshStandardMaterial({
+      color: 0x1a1f28,
+      roughness: 0.90,
+      metalness: 0.05
+    });
+    const stripeMat = new THREE.MeshStandardMaterial({
+      color: 0xdc2626,
+      roughness: 0.44,
+      metalness: 0.08,
+      emissive: 0x450a0a,
+      emissiveIntensity: 0.22
+    });
+
+    // Heavy turned baseball bat profile via LatheGeometry
+    const lathePts = [
+      new THREE.Vector2(0.002, -0.15),
+      new THREE.Vector2(0.036, -0.145),
+      new THREE.Vector2(0.037, -0.12),
+      new THREE.Vector2(0.022, -0.10),
+      new THREE.Vector2(0.024, 0.09),
+      new THREE.Vector2(0.036, 0.27),
+      new THREE.Vector2(0.054, 0.47),
+      new THREE.Vector2(0.058, 0.67),
+      new THREE.Vector2(0.055, 0.74),
+      new THREE.Vector2(0.030, 0.77),
+      new THREE.Vector2(0.001, 0.78)
+    ];
+    const batGeo = new THREE.LatheGeometry(lathePts, 18);
+    const batMesh = new THREE.Mesh(batGeo, ashWoodMat);
+    batGroup.add(batMesh);
+
+    // Athletic black grip tape around handle
+    const gripWrap = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.0265, 0.0255, 0.22, 14),
+      gripTapeMat
+    );
+    gripWrap.position.y = -0.005;
+    batGroup.add(gripWrap);
+
+    // Barrel identification ring band
+    const barrelRing = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.056, 0.054, 0.045, 16),
+      stripeMat
+    );
+    barrelRing.position.y = 0.50;
+    batGroup.add(barrelRing);
+
+    batGroup.userData.weaponWorldScale = 1.24;
+    batGroup.scale.set(1.24, 1.24, 1.24);
+    batGroup.position.set(0.5, 1.2, 0.5);
+    batGroup.visible = false;
+
+    this.tagThreatWeaponGroup(batGroup);
+    this.baseballBatMesh = batGroup;
+    this.threatWeaponMeshes.BASEBALL_BAT = batGroup;
+    this.taserGroup.add(batGroup);
+  }
+
+  setupHammer() {
+    const hammerGroup = new THREE.Group();
+    hammerGroup.name = 'TacticalHammer';
+
+    const woodHandleMat = new THREE.MeshStandardMaterial({
+      color: 0xcf9352, // Tydligt hickory-skaft
+      roughness: 0.54,
+      metalness: 0.04,
+      emissive: 0x3b240c,
+      emissiveIntensity: 0.22
+    });
+    const rubberGripMat = new THREE.MeshStandardMaterial({
+      color: 0x181c24,
+      roughness: 0.90,
+      metalness: 0.05
+    });
+    const steelHeadMat = new THREE.MeshStandardMaterial({
+      color: 0xf1f5f9,
+      roughness: 0.20,
+      metalness: 0.88,
+      emissive: 0x475569,
+      emissiveIntensity: 0.32
+    });
+
+    const handle = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.022, 0.025, 0.48, 12),
+      woodHandleMat
+    );
+    handle.scale.set(0.85, 1, 1.25);
+    handle.position.y = 0.16;
+    hammerGroup.add(handle);
+
+    const grip = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.028, 0.030, 0.18, 12),
+      rubberGripMat
+    );
+    grip.scale.set(0.88, 1, 1.25);
+    grip.position.y = -0.02;
+    hammerGroup.add(grip);
+
+    // Beefy center socket / head body
+    const headCore = new THREE.Mesh(
+      new THREE.BoxGeometry(0.064, 0.068, 0.12),
+      steelHeadMat
+    );
+    headCore.position.set(0, 0.40, 0.015);
+    hammerGroup.add(headCore);
+
+    // Cylindrical striking bell/face (+Z)
+    const strikeFace = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.038, 0.031, 0.088, 14),
+      steelHeadMat
+    );
+    strikeFace.rotation.x = Math.PI / 2;
+    strikeFace.position.set(0, 0.40, 0.11);
+    hammerGroup.add(strikeFace);
+
+    // Curved twin claw prongs (-Z)
+    const clawL = new THREE.Mesh(
+      new THREE.BoxGeometry(0.020, 0.028, 0.11),
+      steelHeadMat
+    );
+    clawL.position.set(-0.019, 0.382, -0.092);
+    clawL.rotation.x = 0.42;
+    hammerGroup.add(clawL);
+
+    const clawR = new THREE.Mesh(
+      new THREE.BoxGeometry(0.020, 0.028, 0.11),
+      steelHeadMat
+    );
+    clawR.position.set(0.019, 0.382, -0.092);
+    clawR.rotation.x = 0.42;
+    hammerGroup.add(clawR);
+
+    hammerGroup.userData.weaponWorldScale = 1.30;
+    hammerGroup.scale.set(1.30, 1.30, 1.30);
+    hammerGroup.position.set(0.5, 1.2, 0.5);
+    hammerGroup.visible = false;
+
+    this.tagThreatWeaponGroup(hammerGroup);
+    this.hammerMesh = hammerGroup;
+    this.threatWeaponMeshes.HAMMER = hammerGroup;
+    this.taserGroup.add(hammerGroup);
+  }
+
+  setupAxe() {
+    const axeGroup = new THREE.Group();
+    axeGroup.name = 'TacticalAxe';
+
+    const haftMat = new THREE.MeshStandardMaterial({
+      color: 0xc27e42,
+      roughness: 0.56,
+      metalness: 0.04,
+      emissive: 0x38200a,
+      emissiveIntensity: 0.22
+    });
+    const darkForgedMat = new THREE.MeshStandardMaterial({
+      color: 0x475569,
+      roughness: 0.32,
+      metalness: 0.84,
+      emissive: 0x263142,
+      emissiveIntensity: 0.26
+    });
+    const edgeSteelMat = new THREE.MeshStandardMaterial({
+      color: 0xf8fafc,
+      roughness: 0.14,
+      metalness: 0.92,
+      emissive: 0x475569,
+      emissiveIntensity: 0.35
+    });
+
+    const haft = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.024, 0.029, 0.62, 12),
+      haftMat
+    );
+    haft.scale.set(0.78, 1, 1.38);
+    haft.position.y = 0.20;
+    axeGroup.add(haft);
+
+    const buttKnob = new THREE.Mesh(
+      new THREE.BoxGeometry(0.042, 0.048, 0.072),
+      haftMat
+    );
+    buttKnob.position.set(0, -0.11, -0.01);
+    axeGroup.add(buttKnob);
+
+    // Forged axe socket/poll
+    const poll = new THREE.Mesh(
+      new THREE.BoxGeometry(0.058, 0.092, 0.105),
+      darkForgedMat
+    );
+    poll.position.set(0, 0.48, -0.006);
+    axeGroup.add(poll);
+
+    // Wide bearded hatchet/axe blade (clearly recognizable from 4-7m)
+    const axeShape = new THREE.Shape();
+    axeShape.moveTo(0, -0.042);
+    axeShape.lineTo(0.155, -0.105);
+    axeShape.quadraticCurveTo(0.182, 0.0, 0.150, 0.098);
+    axeShape.lineTo(0, 0.044);
+    axeShape.closePath();
+
+    const axeBladeGeo = new THREE.ExtrudeGeometry(axeShape, {
+      depth: 0.018,
+      bevelEnabled: true,
+      bevelThickness: 0.006,
+      bevelSize: 0.005,
+      bevelSegments: 2
+    });
+    axeBladeGeo.translate(0.025, 0, -0.009);
+    axeBladeGeo.rotateY(-Math.PI / 2);
+    const axeBlade = new THREE.Mesh(axeBladeGeo, edgeSteelMat);
+    axeBlade.position.set(0, 0.48, 0.024);
+    axeGroup.add(axeBlade);
+
+    axeGroup.userData.weaponWorldScale = 1.28;
+    axeGroup.scale.set(1.28, 1.28, 1.28);
+    axeGroup.position.set(0.5, 1.2, 0.5);
+    axeGroup.visible = false;
+
+    this.tagThreatWeaponGroup(axeGroup);
+    this.axeMesh = axeGroup;
+    this.threatWeaponMeshes.AXE = axeGroup;
+    this.taserGroup.add(axeGroup);
   }
 
   setThreatWeapon(type = 'KNIFE') {
@@ -335,14 +774,14 @@ export class TaserScene {
   updateWeaponVisibility(isAttackArmed = false) {
     this._isAttackArmed = !!isAttackArmed;
     const canShow = !!this.show3DModel && !this.isTased && !this.figureFallen && this._isAttackArmed;
-    const isKniv = canShow && this.activeThreatWeapon === 'KNIFE';
-    const isBaton = canShow && this.activeThreatWeapon === 'BATON';
+    const activeKey = (this.activeThreatWeapon || 'KNIFE').toUpperCase();
 
-    if (this.knifeMesh) {
-      this.knifeMesh.visible = isKniv;
-    }
-    if (this.batonMesh) {
-      this.batonMesh.visible = isBaton;
+    if (this.threatWeaponMeshes) {
+      for (const [key, mesh] of Object.entries(this.threatWeaponMeshes)) {
+        if (mesh) {
+          mesh.visible = canShow && activeKey === key;
+        }
+      }
     }
   }
 
@@ -355,6 +794,14 @@ export class TaserScene {
     this.placementGround.receiveShadow = true;
     this.placementGround.name = 'Environment';
     this.scene.add(this.placementGround);
+
+    // Subtle dark tactical floor grid for 3D depth perception when walking around on desktop (hidden in AR/WebXR)
+    this.floorGrid = new THREE.GridHelper(16, 32, 0x2b3545, 0x151a24);
+    this.floorGrid.position.y = 0.002;
+    this.floorGrid.name = 'TacticalFloorGrid';
+    this.floorGrid.material.transparent = true;
+    this.floorGrid.material.opacity = 0.45;
+    this.scene.add(this.floorGrid);
 
     // Rensa eventuell tidigare markörring så att endast EN enda reticle instansieras i scenen
     const staleMarkers = [];
@@ -396,17 +843,46 @@ export class TaserScene {
     this.placementMarker.position.y = 0.015;
     this.placementMarker.visible = false;
     this.reticle = this.placementMarker;
+    this.xrReticle = this.placementMarker;
     this.scene.add(this.placementMarker);
+  }
+
+  ensureSinglePlacementMarker() {
+    if (!this.scene) return this.placementMarker;
+    const duplicates = [];
+    this.scene.traverse((obj) => {
+      if (obj === this.placementMarker) return;
+      if (
+        obj.name === 'PlacementMarker' ||
+        obj.name === 'PlacementRing' ||
+        obj.name === 'xrReticle' ||
+        obj.userData?.isPlacementMarker ||
+        (obj.isMesh && obj.geometry && obj.geometry.type === 'RingGeometry')
+      ) {
+        duplicates.push(obj);
+      }
+    });
+    for (const dup of duplicates) {
+      if (dup.parent) dup.parent.remove(dup);
+      else this.scene.remove(dup);
+      if (dup.geometry) dup.geometry.dispose();
+      if (dup.material) dup.material.dispose();
+    }
+    this.reticle = this.placementMarker;
+    this.xrReticle = this.placementMarker;
+    return this.placementMarker;
   }
 
   hideAllPlacementMarkers() {
     if (this.placementMarker) this.placementMarker.visible = false;
     if (this.reticle) this.reticle.visible = false;
+    if (this.xrReticle) this.xrReticle.visible = false;
     if (!this.scene) return;
     this.scene.traverse((obj) => {
       if (
         obj.name === 'PlacementMarker' ||
         obj.name === 'PlacementRing' ||
+        obj.name === 'xrReticle' ||
         obj.userData?.isPlacementMarker ||
         (obj.isMesh && obj.geometry && obj.geometry.type === 'RingGeometry')
       ) {
@@ -438,6 +914,9 @@ export class TaserScene {
 
         const scaledBox = new THREE.Box3().setFromObject(dummy);
         dummy.position.y = -scaledBox.min.y;
+        // Back thickness behind local z = 0: when rotating -90° around X, local z maps to world y.
+        // Lifting by at least (-scaledBox.min.z + clearance) guarantees the mannequin lands ON TOP of y = 0.
+        this.mannequinBackOffset = Math.min(0.35, Math.max(0.16, -scaledBox.min.z + 0.04));
 
         // Check if the GLTF contains multiple distinct sub-meshes or a monolithic SkinnedMesh
         let meshCount = 0;
@@ -567,38 +1046,34 @@ export class TaserScene {
           }
         });
 
+        const weaponList = Object.values(this.threatWeaponMeshes || {}).filter(Boolean);
         if (handBone) {
-          // Explicit large scale and offset from hand bone (kept hidden until active attack)
-          if (this.knifeMesh) {
-            if (this.knifeMesh.parent) this.knifeMesh.parent.remove(this.knifeMesh);
-            this.knifeMesh.scale.set(10, 10, 10);
-            this.knifeMesh.position.set(0.5, 0.5, 0.5);
-            this.knifeMesh.visible = false;
-            handBone.add(this.knifeMesh);
-          }
-          if (this.batonMesh) {
-            if (this.batonMesh.parent) this.batonMesh.parent.remove(this.batonMesh);
-            this.batonMesh.scale.set(10, 10, 10);
-            this.batonMesh.position.set(0.5, 0.5, 0.5);
-            this.batonMesh.visible = false;
-            handBone.add(this.batonMesh);
+          // Beräkna handbenets verkliga världsskala (UE-mannequin är i cm -> scale ~0.01, så 1m = 100 lokala enheter!)
+          dummy.updateMatrixWorld(true);
+          const handWorldScale = new THREE.Vector3();
+          handBone.getWorldScale(handWorldScale);
+          const avgHandScale = Math.max(0.001, (handWorldScale.x + handWorldScale.y + handWorldScale.z) / 3);
+          const meterInHandSpace = 1.0 / avgHandScale;
+
+          for (const wMesh of weaponList) {
+            if (wMesh.parent) wMesh.parent.remove(wMesh);
+            const worldMult = (wMesh.userData && wMesh.userData.weaponWorldScale) || 1.25;
+            const localScale = worldMult * meterInHandSpace;
+            wMesh.scale.set(localScale, localScale, localScale);
+            wMesh.position.set(0.025 * meterInHandSpace, 0.05 * meterInHandSpace, 0.02 * meterInHandSpace);
+            wMesh.visible = false;
+            handBone.add(wMesh);
           }
         } else {
-          // Fallback: If right hand bone cannot be confirmed, leave weapons safely in the root group (taserGroup)
+          // Fallback: If right hand bone cannot be confirmed, keep weapons safely in root group (meter space)
           console.warn('[TaserScene] Right hand bone NOT confirmed! Keeping weapons in figure root group.');
-          if (this.knifeMesh) {
-            if (this.knifeMesh.parent) this.knifeMesh.parent.remove(this.knifeMesh);
-            this.knifeMesh.scale.set(10, 10, 10);
-            this.knifeMesh.position.set(0.5, 1.2, 0.5);
-            this.knifeMesh.visible = false;
-            this.taserGroup.add(this.knifeMesh);
-          }
-          if (this.batonMesh) {
-            if (this.batonMesh.parent) this.batonMesh.parent.remove(this.batonMesh);
-            this.batonMesh.scale.set(10, 10, 10);
-            this.batonMesh.position.set(0.5, 1.2, 0.5);
-            this.batonMesh.visible = false;
-            this.taserGroup.add(this.batonMesh);
+          for (const wMesh of weaponList) {
+            if (wMesh.parent) wMesh.parent.remove(wMesh);
+            const worldMult = (wMesh.userData && wMesh.userData.weaponWorldScale) || 1.25;
+            wMesh.scale.set(worldMult, worldMult, worldMult);
+            wMesh.position.set(0.45, 1.25, 0.35);
+            wMesh.visible = false;
+            this.taserGroup.add(wMesh);
           }
         }
         this.updateWeaponVisibility(false);
@@ -680,6 +1155,23 @@ export class TaserScene {
       return new THREE.QuaternionKeyframeTrack(bone.name + '.quaternion', times, values);
     };
 
+    const makeEulerTrack = (boneName, times, eulers) => {
+      const bone = bones[boneName];
+      if (!bone) return null;
+      const values = [];
+      const qRest = bone.quaternion;
+      const tmpEuler = new THREE.Euler(0, 0, 0, 'XYZ');
+      const tmpQuat = new THREE.Quaternion();
+      for (let i = 0; i < eulers.length; i++) {
+        const [rx, ry, rz] = eulers[i];
+        tmpEuler.set(rx, ry, rz, 'XYZ');
+        tmpQuat.setFromEuler(tmpEuler);
+        const q = qRest.clone().multiply(tmpQuat);
+        values.push(q.x, q.y, q.z, q.w);
+      }
+      return new THREE.QuaternionKeyframeTrack(bone.name + '.quaternion', times, values);
+    };
+
     const makePosTrack = (boneName, times, offsets) => {
       const bone = bones[boneName];
       if (!bone) return null;
@@ -692,7 +1184,7 @@ export class TaserScene {
     };
 
     // ==========================================
-    // 1. IDLE CLIP (2.4s loop: grounded stance, natural breathing, knife at ready)
+    // 1. IDLE CLIP (2.4s loop: grounded stance, natural breathing, symmetric relaxed arms)
     // ==========================================
     const timesIdle = [0.0, 0.6, 1.2, 1.8, 2.4];
     const idleTracks = [];
@@ -703,24 +1195,48 @@ export class TaserScene {
     ]);
     if (pIdlePos) idleTracks.push(pIdlePos);
 
-    // Spine breathing expansion
-    const sIdleRot = makeRotTrack('Bip001_Spine_04', timesIdle, [0, 0.035, 0, 0.02, 0], xAxis);
+    // Lower & upper spine natural breathing expansion
+    const sIdleRot = makeEulerTrack('Bip001_Spine_04', timesIdle, [
+      [0, 0, 0.01], [0, 0, -0.015], [0, 0, 0.01], [0, 0, 0.02], [0, 0, 0.01]
+    ]);
     if (sIdleRot) idleTracks.push(sIdleRot);
+    const s1IdleRot = makeEulerTrack('Bip001_Spine1_05', timesIdle, [
+      [0, 0.01, 0.01], [0, 0, -0.02], [0, -0.01, 0.01], [0, 0, 0.015], [0, 0.01, 0.01]
+    ]);
+    if (s1IdleRot) idleTracks.push(s1IdleRot);
 
-    // Head alert scanning
-    const hIdleRot = makeRotTrack('Bip001_Head_055', timesIdle, [0, 0.03, 0, -0.03, 0], yAxis);
+    // Head subtle alert scanning
+    const hIdleRot = makeEulerTrack('Bip001_Head_055', timesIdle, [
+      [0, 0.0, 0], [0, 0.035, -0.01], [0, 0.0, 0], [0, -0.035, 0.01], [0, 0.0, 0]
+    ]);
     if (hIdleRot) idleTracks.push(hIdleRot);
 
-    // Right arm holding knife at ready
-    const rArmIdle = makeRotTrack('Bip001_R_UpperArm_032', timesIdle, [0.42, 0.44, 0.42, 0.43, 0.42], zAxis);
+    // Symmetric relaxed arms hanging naturally by hips with subtle breathing sway
+    // (UE Biped axes: L_Upper +Y adducts down, R_Upper -Y adducts down; -Z swings forward; Forearm -Z flexes forward)
+    const rArmIdle = makeEulerTrack('Bip001_R_UpperArm_032', timesIdle, [
+      [-0.22, -0.58, 0.04],
+      [-0.22, -0.56, 0.02],
+      [-0.22, -0.58, 0.04],
+      [-0.22, -0.59, 0.06],
+      [-0.22, -0.58, 0.04]
+    ]);
     if (rArmIdle) idleTracks.push(rArmIdle);
-    const rForearmIdle = makeRotTrack('Bip001_R_Forearm_033', timesIdle, [1.25, 1.28, 1.25, 1.27, 1.25], zAxis);
+    const rForearmIdle = makeRotTrack('Bip001_R_Forearm_033', timesIdle, [
+      0.12, 0.10, 0.12, 0.14, 0.12
+    ], zAxis);
     if (rForearmIdle) idleTracks.push(rForearmIdle);
 
-    // Left arm raised defensive guard
-    const lArmIdle = makeRotTrack('Bip001_L_UpperArm_08', timesIdle, [-0.20, -0.22, -0.20, -0.21, -0.20], zAxis);
+    const lArmIdle = makeEulerTrack('Bip001_L_UpperArm_08', timesIdle, [
+      [0.22, 0.58, 0.04],
+      [0.22, 0.56, 0.02],
+      [0.22, 0.58, 0.04],
+      [0.22, 0.59, 0.06],
+      [0.22, 0.58, 0.04]
+    ]);
     if (lArmIdle) idleTracks.push(lArmIdle);
-    const lForearmIdle = makeRotTrack('Bip001_L_Forearm_09', timesIdle, [0.60, 0.63, 0.60, 0.62, 0.60], zAxis);
+    const lForearmIdle = makeRotTrack('Bip001_L_Forearm_09', timesIdle, [
+      0.12, 0.10, 0.12, 0.14, 0.12
+    ], zAxis);
     if (lForearmIdle) idleTracks.push(lForearmIdle);
 
     // Grounded stance legs (soft knees, wide stable base)
@@ -744,8 +1260,8 @@ export class TaserScene {
 
     // Pelvis vertical bounce (dip at double support, rise at midstance)
     const pelvisPos = makePosTrack('Bip001_Pelvis_03', timesWalk, [
-      [0, -0.02, 0], [0, 0.01, 0], [0, 0.022, 0], [0, 0.0, 0],
-      [0, -0.02, 0], [0, 0.01, 0], [0, 0.022, 0], [0, 0.0, 0], [0, -0.02, 0]
+      [0, -0.018, 0], [0, 0.008, 0], [0, 0.02, 0], [0, 0.0, 0],
+      [0, -0.018, 0], [0, 0.008, 0], [0, 0.02, 0], [0, 0.0, 0], [0, -0.018, 0]
     ]);
     if (pelvisPos) walkTracks.push(pelvisPos);
 
@@ -757,51 +1273,67 @@ export class TaserScene {
 
     // Left Thigh (Sagittal pitch on Z: heel strike -> stance -> toe off -> swing)
     const lThighWalk = makeRotTrack('Bip001_L_Thigh_057', timesWalk, [
-      0.38, 0.20, 0.0, -0.22, -0.30, -0.15, 0.12, 0.36, 0.38
+      0.36, 0.19, 0.0, -0.20, -0.28, -0.14, 0.12, 0.34, 0.36
     ], zAxis);
     if (lThighWalk) walkTracks.push(lThighWalk);
 
     // Right Thigh (Phase shifted by 0.6s)
     const rThighWalk = makeRotTrack('Bip001_R_Thigh_061', timesWalk, [
-      -0.30, -0.15, 0.12, 0.36, 0.38, 0.20, 0.0, -0.22, -0.30
+      -0.28, -0.14, 0.12, 0.34, 0.36, 0.19, 0.0, -0.20, -0.28
     ], zAxis);
     if (rThighWalk) walkTracks.push(rThighWalk);
 
-    // Left Calf (Knee flexion on Z during swing for ground clearance)
+    // Left Calf (Knee flexion <= 0 on Z to avoid knee hyper-extension on heel strike)
     const lCalfWalk = makeRotTrack('Bip001_L_Calf_058', timesWalk, [
-      0.05, 0.12, 0.0, -0.10, -0.35, -0.85, -0.95, -0.18, 0.05
+      -0.04, -0.08, -0.04, -0.14, -0.35, -0.78, -0.86, -0.18, -0.04
     ], zAxis);
     if (lCalfWalk) walkTracks.push(lCalfWalk);
 
-    // Right Calf (Knee flexion on Z during swing, phase shifted)
+    // Right Calf (Phase shifted by 0.6s)
     const rCalfWalk = makeRotTrack('Bip001_R_Calf_062', timesWalk, [
-      -0.35, -0.85, -0.95, -0.18, 0.05, 0.12, 0.0, -0.10, -0.35
+      -0.35, -0.78, -0.86, -0.18, -0.04, -0.08, -0.04, -0.14, -0.35
     ], zAxis);
     if (rCalfWalk) walkTracks.push(rCalfWalk);
 
     // Left Foot (Ankle pitch on Z: heel strike dorsiflexion -> flat -> push-off)
     const lFootWalk = makeRotTrack('Bip001_L_Foot_059', timesWalk, [
-      0.16, 0.0, 0.0, -0.15, -0.32, 0.05, 0.0, 0.14, 0.16
+      0.14, 0.0, 0.0, -0.14, -0.28, 0.04, 0.0, 0.12, 0.14
     ], zAxis);
     if (lFootWalk) walkTracks.push(lFootWalk);
 
     // Right Foot (Phase shifted)
     const rFootWalk = makeRotTrack('Bip001_R_Foot_063', timesWalk, [
-      -0.32, 0.05, 0.0, 0.14, 0.16, 0.0, 0.0, -0.15, -0.32
+      -0.28, 0.04, 0.0, 0.12, 0.14, 0.0, 0.0, -0.14, -0.28
     ], zAxis);
     if (rFootWalk) walkTracks.push(rFootWalk);
 
-    // Spine aggressive forward threat lean
-    const spineLean = makeRotTrack('Bip001_Spine_04', timesWalk, [
-      0.08, 0.07, 0.06, 0.07, 0.08, 0.07, 0.06, 0.07, 0.08
-    ], zAxis);
-    if (spineLean) walkTracks.push(spineLean);
+    // Combined Spine forward lean + counter-swivel yaw in ONE quaternion track (prevents track overwrite)
+    const spineWalk = makeEulerTrack('Bip001_Spine_04', timesWalk, [
+      [0, -0.05, 0.06],
+      [0, -0.02, 0.05],
+      [0,  0.00, 0.04],
+      [0,  0.03, 0.05],
+      [0,  0.05, 0.06],
+      [0,  0.02, 0.05],
+      [0,  0.00, 0.04],
+      [0, -0.03, 0.05],
+      [0, -0.05, 0.06]
+    ]);
+    if (spineWalk) walkTracks.push(spineWalk);
 
-    // Spine counter-swivel yaw (balances pelvis rotation)
-    const spineYaw = makeRotTrack('Bip001_Spine_04', timesWalk, [
-      -0.05, -0.02, 0.0, 0.03, 0.05, 0.02, 0.0, -0.03, -0.05
-    ], yAxis);
-    if (spineYaw) walkTracks.push(spineYaw);
+    // Upper chest subtle counter-rotation for fluid shoulder motion
+    const spine1Walk = makeEulerTrack('Bip001_Spine1_05', timesWalk, [
+      [0, -0.04, 0.02],
+      [0, -0.02, 0.01],
+      [0,  0.00, 0.01],
+      [0,  0.02, 0.01],
+      [0,  0.04, 0.02],
+      [0,  0.02, 0.01],
+      [0,  0.00, 0.01],
+      [0, -0.02, 0.01],
+      [0, -0.04, 0.02]
+    ]);
+    if (spine1Walk) walkTracks.push(spine1Walk);
 
     // Head stabilized towards target
     const headWalk = makeRotTrack('Bip001_Head_055', timesWalk, [
@@ -809,23 +1341,39 @@ export class TaserScene {
     ], yAxis);
     if (headWalk) walkTracks.push(headWalk);
 
-    // Right Arm: Knife held poised at ready with rhythmic muscular step tension
-    const rArmWalk = makeRotTrack('Bip001_R_UpperArm_032', timesWalk, [
-      0.45, 0.43, 0.41, 0.43, 0.45, 0.47, 0.49, 0.47, 0.45
-    ], zAxis);
+    // Right Arm: Natural counter-swing (forward at t=0.0 when left leg strikes, back at t=0.6)
+    const rArmWalk = makeEulerTrack('Bip001_R_UpperArm_032', timesWalk, [
+      [-0.25, -0.56, -0.30],
+      [-0.24, -0.57, -0.14],
+      [-0.22, -0.58,  0.06],
+      [-0.22, -0.58,  0.22],
+      [-0.22, -0.58,  0.32],
+      [-0.22, -0.58,  0.18],
+      [-0.23, -0.57, -0.02],
+      [-0.24, -0.56, -0.20],
+      [-0.25, -0.56, -0.30]
+    ]);
     if (rArmWalk) walkTracks.push(rArmWalk);
     const rForearmWalk = makeRotTrack('Bip001_R_Forearm_033', timesWalk, [
-      1.25, 1.23, 1.20, 1.23, 1.25, 1.28, 1.30, 1.28, 1.25
+      -0.26, -0.14, 0.02, 0.14, 0.20, 0.12, -0.02, -0.18, -0.26
     ], zAxis);
     if (rForearmWalk) walkTracks.push(rForearmWalk);
 
-    // Left Arm: Counter-swing balancing opposite leg
-    const lArmWalk = makeRotTrack('Bip001_L_UpperArm_08', timesWalk, [
-      -0.24, -0.10, 0.10, 0.26, 0.32, 0.20, 0.0, -0.18, -0.24
-    ], zAxis);
+    // Left Arm: Symmetric opposite-phase counter-swing (back at t=0.0, forward at t=0.6)
+    const lArmWalk = makeEulerTrack('Bip001_L_UpperArm_08', timesWalk, [
+      [0.22, 0.58,  0.32],
+      [0.22, 0.58,  0.18],
+      [0.23, 0.57, -0.02],
+      [0.24, 0.56, -0.20],
+      [0.25, 0.56, -0.30],
+      [0.24, 0.57, -0.14],
+      [0.22, 0.58,  0.06],
+      [0.22, 0.58,  0.22],
+      [0.22, 0.58,  0.32]
+    ]);
     if (lArmWalk) walkTracks.push(lArmWalk);
     const lForearmWalk = makeRotTrack('Bip001_L_Forearm_09', timesWalk, [
-      0.35, 0.45, 0.55, 0.50, 0.40, 0.45, 0.55, 0.45, 0.35
+      0.20, 0.12, -0.02, -0.18, -0.26, -0.14, 0.02, 0.14, 0.20
     ], zAxis);
     if (lForearmWalk) walkTracks.push(lForearmWalk);
 
@@ -929,18 +1477,35 @@ export class TaserScene {
     const restLU = lUpper ? (lUpper.userData.restQuaternion || lUpper.quaternion) : null;
     const restLF = lFore ? (lFore.userData.restQuaternion || lFore.quaternion) : null;
 
+    const isMixamo = (rUpper.name || '').toLowerCase().includes('mixamo');
     const isTasedOrFallen = this.isTased || this.figureFallen;
 
-    // 1. NMI / VILA / FALLET: Släpp attacken omedelbart och slerpa alla ben tillbaka till vilopose
+    const blendBoneEuler = (bone, restQ, rx, ry, rz, weight) => {
+      if (!bone || !restQ) return;
+      this._euler.set(rx, ry, rz, 'XYZ');
+      this._qDelta.setFromEuler(this._euler);
+      this._qTarget.copy(restQ).multiply(this._qDelta);
+      bone.quaternion.slerp(this._qTarget, weight);
+    };
+
+    // 1. NMI / VILA / FALLET: Släpp attacken och för ner armarna naturligt längs sidorna
     if (isTasedOrFallen) {
       this.armOverrideWeight = THREE.MathUtils.damp(this.armOverrideWeight, 0.0, 10.0, delta);
       this.updateWeaponVisibility(false);
 
       const returnSpeed = Math.min(1.0, 8.5 * delta);
-      rUpper.quaternion.slerp(restRU, returnSpeed);
-      if (rFore && restRF) rFore.quaternion.slerp(restRF, returnSpeed);
-      if (lUpper && restLU) lUpper.quaternion.slerp(restLU, returnSpeed);
-      if (lFore && restLF) lFore.quaternion.slerp(restLF, returnSpeed);
+      if (isMixamo) {
+        rUpper.quaternion.slerp(restRU, returnSpeed);
+        if (rFore && restRF) rFore.quaternion.slerp(restRF, returnSpeed);
+        if (lUpper && restLU) lUpper.quaternion.slerp(restLU, returnSpeed);
+        if (lFore && restLF) lFore.quaternion.slerp(restLF, returnSpeed);
+      } else {
+        // Naturliga armar längs kroppen vid NMI-fall (istället för stel A-pose)
+        blendBoneEuler(rUpper, restRU, -0.22, -0.58, 0.04, returnSpeed);
+        blendBoneEuler(rFore, restRF, 0.0, 0.0, 0.14, returnSpeed);
+        blendBoneEuler(lUpper, restLU, 0.22, 0.58, 0.04, returnSpeed);
+        blendBoneEuler(lFore, restLF, 0.0, 0.0, 0.14, returnSpeed);
+      }
 
       if (this.cachedBones.fingers && this.cachedBones.fingers.length > 0) {
         for (let i = 0; i < this.cachedBones.fingers.length; i++) {
@@ -968,14 +1533,10 @@ export class TaserScene {
     this.armOverrideWeight = THREE.MathUtils.damp(this.armOverrideWeight, targetWeight, 6.0, delta);
     this.updateWeaponVisibility(isWeaponDrawn);
 
+    // När inget attackläge är aktivt låter vi Idle/Walk-animationerna styra armarna helt utan att skriva över dem med A-pose
     if (this.armOverrideWeight < 0.001) {
-      const restSpeed = Math.min(1.0, 6.0 * delta);
-      rUpper.quaternion.slerp(restRU, restSpeed);
-      if (rFore && restRF) rFore.quaternion.slerp(restRF, restSpeed);
-      if (lUpper && restLU) lUpper.quaternion.slerp(restLU, restSpeed);
-      if (lFore && restLF) lFore.quaternion.slerp(restLF, restSpeed);
-
       if (this.cachedBones.fingers && this.cachedBones.fingers.length > 0) {
+        const restSpeed = Math.min(1.0, 6.0 * delta);
         for (let i = 0; i < this.cachedBones.fingers.length; i++) {
           const f = this.cachedBones.fingers[i];
           if (f.userData.restQuaternion) {
@@ -986,111 +1547,84 @@ export class TaserScene {
       return;
     }
 
-    const isMixamo = (rUpper.name || '').toLowerCase().includes('mixamo');
     const weapon = (scenarioState.threatWeapon || this.activeThreatWeapon || 'KNIFE').toUpperCase();
+    const tSec = (typeof performance !== 'undefined' ? performance.now() : Date.now()) * 0.001;
+    const microBreath = Math.sin(tSec * 3.2) * 0.035;
+    const microTension = Math.cos(tSec * 2.4) * 0.025;
 
     // =========================================================================
     // 1. KNYTNÄVAR / OBEVÄPNAD (SYMMETRISK BOXARGARD PÅ BÅDA SIDOR)
     // =========================================================================
     if (weapon === 'FISTS') {
       if (isMixamo) {
-        // Mixamo Standard Rig:
-        // Höger och vänster axel lyfts uppåt/framåt
-        this._qDelta.setFromEuler(new THREE.Euler(0.85, -0.35, -0.20, 'XYZ'));
-        this._qTarget.copy(restRU).multiply(this._qDelta);
-        rUpper.quaternion.copy(rUpper.quaternion).slerp(this._qTarget, this.armOverrideWeight);
-
-        if (rFore && restRF) {
-          // Höger underarm: kraftig flexion (~95°) inåt/uppåt
-          this._qDelta.setFromEuler(new THREE.Euler(0.0, 1.65, 0.0, 'XYZ'));
-          this._qTarget.copy(restRF).multiply(this._qDelta);
-          rFore.quaternion.copy(rFore.quaternion).slerp(this._qTarget, this.armOverrideWeight);
-        }
-
-        if (lUpper && restLU) {
-          // Vänster axel: spegling
-          this._qDelta.setFromEuler(new THREE.Euler(0.85, 0.35, 0.20, 'XYZ'));
-          this._qTarget.copy(restLU).multiply(this._qDelta);
-          lUpper.quaternion.copy(lUpper.quaternion).slerp(this._qTarget, this.armOverrideWeight);
-        }
-
-        if (lFore && restLF) {
-          // Vänster underarm: speglad flexion
-          this._qDelta.setFromEuler(new THREE.Euler(0.0, -1.65, 0.0, 'XYZ'));
-          this._qTarget.copy(restLF).multiply(this._qDelta);
-          lFore.quaternion.copy(lFore.quaternion).slerp(this._qTarget, this.armOverrideWeight);
-        }
+        blendBoneEuler(rUpper, restRU, 0.85 + microBreath, -0.35, -0.20, this.armOverrideWeight);
+        blendBoneEuler(rFore, restRF, 0.0, 1.65, 0.0, this.armOverrideWeight);
+        blendBoneEuler(lUpper, restLU, 0.85 - microBreath, 0.35, 0.20, this.armOverrideWeight);
+        blendBoneEuler(lFore, restLF, 0.0, -1.65, 0.0, this.armOverrideWeight);
       } else {
-        // UE Mannequin Biped Rig:
-        // Transversell rotation runt lokal Z-axel:
-        // Överarmar lyfts framåt/uppåt (-0.40 rad):
-        this._qDelta.setFromAxisAngle(this._v1.set(0, 0, 1), -0.40);
-        this._qTarget.copy(restRU).multiply(this._qDelta);
-        rUpper.quaternion.copy(rUpper.quaternion).slerp(this._qTarget, this.armOverrideWeight);
-
-        if (rFore && restRF) {
-          // Höger armbåge böjs kraftigt inåt/uppåt (-1.45 rad / ~85 grader) framför hakan/bröstet
-          this._qDelta.setFromAxisAngle(this._v1.set(0, 0, 1), -1.45);
-          this._qTarget.copy(restRF).multiply(this._qDelta);
-          rFore.quaternion.copy(rFore.quaternion).slerp(this._qTarget, this.armOverrideWeight);
-        }
-
-        if (lUpper && restLU) {
-          // Vänster överarm lyfts symmetriskt (-0.40 rad)
-          this._qDelta.setFromAxisAngle(this._v1.set(0, 0, 1), -0.40);
-          this._qTarget.copy(restLU).multiply(this._qDelta);
-          lUpper.quaternion.copy(lUpper.quaternion).slerp(this._qTarget, this.armOverrideWeight);
-        }
-
-        if (lFore && restLF) {
-          // Vänster armbåge böjs symmetriskt inåt/uppåt (-1.45 rad)
-          this._qDelta.setFromAxisAngle(this._v1.set(0, 0, 1), -1.45);
-          this._qTarget.copy(restLF).multiply(this._qDelta);
-          lFore.quaternion.copy(lFore.quaternion).slerp(this._qTarget, this.armOverrideWeight);
-        }
+        // UE Mannequin Biped Rig: symmetrisk, naturlig boxargard framför bröst/haka
+        blendBoneEuler(rUpper, restRU, -0.55, -0.42, -0.68 + microBreath, this.armOverrideWeight);
+        blendBoneEuler(rFore, restRF, 0.0, 0.0, -1.10 + microTension, this.armOverrideWeight);
+        blendBoneEuler(lUpper, restLU, 0.55, 0.42, -0.68 - microBreath, this.armOverrideWeight);
+        blendBoneEuler(lFore, restLF, 0.0, 0.0, -1.10 - microTension, this.armOverrideWeight);
       }
 
-      // Knytnävar (Stängda fingrar):
+      // Knytnävar (Stängda fingrar)
       if (this.cachedBones.fingers && this.cachedBones.fingers.length > 0) {
         for (let i = 0; i < this.cachedBones.fingers.length; i++) {
           const f = this.cachedBones.fingers[i];
           const restF = f.userData.restQuaternion || f.quaternion;
           this._qDelta.setFromAxisAngle(this._v1.set(0, 0, 1), -0.65);
           this._qTarget.copy(restF).multiply(this._qDelta);
-          f.quaternion.copy(f.quaternion).slerp(this._qTarget, this.armOverrideWeight);
+          f.quaternion.slerp(this._qTarget, this.armOverrideWeight);
+        }
+      }
+
+    } else if (weapon === 'CROWBAR' || weapon === 'BASEBALL_BAT' || weapon === 'HAMMER' || weapon === 'AXE' || weapon === 'BATON') {
+      // =========================================================================
+      // 2. SLAGVAPEN / TILLHYGGE (KOFOT, BASEBOLLTRÄ, HAMMARE, YXA, BATONG)
+      // Höger arm höjd i slag-/hotställning med lätt gungning, vänster arm i balansgard
+      // =========================================================================
+      const swingBob = Math.sin(tSec * 4.2) * 0.065;
+      if (isMixamo) {
+        blendBoneEuler(rUpper, restRU, 0.92 + swingBob, -0.32, -0.22, this.armOverrideWeight);
+        blendBoneEuler(rFore, restRF, 0.28, 0.95 + microTension, 0.0, this.armOverrideWeight);
+        blendBoneEuler(lUpper, restLU, 0.42 - microBreath, 0.25, 0.15, this.armOverrideWeight);
+        blendBoneEuler(lFore, restLF, 0.0, -0.88, 0.0, this.armOverrideWeight);
+      } else {
+        blendBoneEuler(rUpper, restRU, -0.58, -0.44, -1.08 + swingBob, this.armOverrideWeight);
+        blendBoneEuler(rFore, restRF, 0.0, 0.0, -0.88 + microTension, this.armOverrideWeight);
+        blendBoneEuler(lUpper, restLU, 0.46, 0.45, -0.45 - microBreath, this.armOverrideWeight);
+        blendBoneEuler(lFore, restLF, 0.0, 0.0, -0.78 - microTension, this.armOverrideWeight);
+      }
+
+      if (this.cachedBones.fingers && this.cachedBones.fingers.length > 0) {
+        for (let i = 0; i < this.cachedBones.fingers.length; i++) {
+          const f = this.cachedBones.fingers[i];
+          const restF = f.userData.restQuaternion || f.quaternion;
+          this._qDelta.setFromAxisAngle(this._v1.set(0, 0, 1), -0.55);
+          this._qTarget.copy(restF).multiply(this._qDelta);
+          f.quaternion.slerp(this._qTarget, this.armOverrideWeight);
         }
       }
 
     } else {
       // =========================================================================
-      // 2. BEVÄPNAD (KNIV ELLER BATONG)
-      // Höger arm pekar framåt med vapnet riktat mot målet
-      // Vänster arm intar defensiv gard
+      // 3. STICKVAPEN (KNIV)
+      // Höger arm höjd framåt med kniven riktad mot målet, vänster arm i defensiv gard
       // =========================================================================
       if (isMixamo) {
-        this._qDelta.setFromAxisAngle(this._v1.set(1, 0, 0), 0.45);
-        this._qTarget.copy(restRU).multiply(this._qDelta);
-        rUpper.quaternion.copy(rUpper.quaternion).slerp(this._qTarget, this.armOverrideWeight);
-
-        if (rFore && restRF) {
-          this._qDelta.setFromAxisAngle(this._v1.set(1, 0, 0), 0.30);
-          this._qTarget.copy(restRF).multiply(this._qDelta);
-          rFore.quaternion.copy(rFore.quaternion).slerp(this._qTarget, this.armOverrideWeight);
-        }
+        blendBoneEuler(rUpper, restRU, 0.55 + microBreath, -0.20, -0.12, this.armOverrideWeight);
+        blendBoneEuler(rFore, restRF, 0.35, 0.65, 0.0, this.armOverrideWeight);
+        blendBoneEuler(lUpper, restLU, 0.45 - microBreath, 0.25, 0.15, this.armOverrideWeight);
+        blendBoneEuler(lFore, restLF, 0.0, -0.95, 0.0, this.armOverrideWeight);
       } else {
-        // UE Biped:
-        this._qDelta.setFromAxisAngle(this._v1.set(0, 0, 1), -0.35);
-        this._qTarget.copy(restRU).multiply(this._qDelta);
-        rUpper.quaternion.copy(rUpper.quaternion).slerp(this._qTarget, this.armOverrideWeight);
-
-        if (rFore && restRF) {
-          this._qDelta.setFromAxisAngle(this._v1.set(0, 0, 1), -0.30);
-          this._qTarget.copy(restRF).multiply(this._qDelta);
-          rFore.quaternion.copy(rFore.quaternion).slerp(this._qTarget, this.armOverrideWeight);
-        }
+        blendBoneEuler(rUpper, restRU, -0.42, -0.36, -0.78 + microBreath, this.armOverrideWeight);
+        blendBoneEuler(rFore, restRF, 0.0, 0.0, -0.65 + microTension, this.armOverrideWeight);
+        blendBoneEuler(lUpper, restLU, 0.48, 0.48, -0.48 - microBreath, this.armOverrideWeight);
+        blendBoneEuler(lFore, restLF, 0.0, 0.0, -0.82 - microTension, this.armOverrideWeight);
       }
 
-      // Släpp knutna fingrar tillbaka till neutralt grepp runt vapnet
       if (this.cachedBones.fingers && this.cachedBones.fingers.length > 0) {
         for (let i = 0; i < this.cachedBones.fingers.length; i++) {
           const f = this.cachedBones.fingers[i];
@@ -1120,6 +1654,30 @@ export class TaserScene {
       // but BEFORE scene rendering, safely blending the arms into attack poses
       // while lower body walking/stride continues uninterrupted!
       this.applyProceduralArmPoses(delta, scenarioState);
+    } else if (!this.mixer && !this.figureFallen && this.show3DModel && this.dummyBody && this.dummyBody.visible) {
+      // Fallback procedural mannequin attack feedback if GLB has not loaded
+      const isScenarioActive = !!scenarioState.isScenarioActive;
+      const threatLevel = typeof scenarioState.threatLevel === 'number' ? scenarioState.threatLevel : 0;
+      this.updateWeaponVisibility(isScenarioActive && threatLevel >= 3);
+      if (isScenarioActive && threatLevel >= 3) {
+        this.proceduralTime += delta * 6.5;
+        this.dummyBody.position.y = Math.abs(Math.sin(this.proceduralTime)) * 0.045;
+        this.dummyBody.rotation.z = Math.sin(this.proceduralTime) * 0.03;
+      } else {
+        this.dummyBody.position.y = 0;
+        this.dummyBody.rotation.z = 0;
+      }
+    }
+    if (this.contactShadow && this.taserGroup) {
+      const yaw = this.taserGroup.rotation.y || 0;
+      const fallFrac = Math.min(1.0, Math.abs(this.taserGroup.rotation.x || 0) / (Math.PI / 2));
+      const lieCenterShift = fallFrac * 0.85;
+      this.contactShadow.position.x = this.taserGroup.position.x - Math.sin(yaw) * lieCenterShift;
+      this.contactShadow.position.z = this.taserGroup.position.z - Math.cos(yaw) * lieCenterShift;
+      this.contactShadow.position.y = 0.006;
+      this.contactShadow.rotation.set(-Math.PI / 2, 0, yaw);
+      this.contactShadow.scale.set(1.0, 1.0 + fallFrac * 1.15, 1.0);
+      this.contactShadow.visible = !!this.taserGroup.visible;
     }
     if (this.aiPose) {
       this.aiPose.update(delta);
@@ -1370,6 +1928,18 @@ export class TaserScene {
       return targetVec.copy(this._v2).add(localOff);
     }
 
+    // När vår 3D FPS TASER 7-modell är synlig: förankra koppartrådarna exakt i kassetternas frontluckor (Bay 1 / Bay 2)
+    if (this.fpsWeaponGroup && this.fpsWeaponGroup.visible && this._fpsMuzzleAnchors) {
+      const chKey = wire.chamber === 2 ? '2' : '1';
+      const slotKey = wire.slot === 'bottom' ? 'bottom' : 'top';
+      const anchor = this._fpsMuzzleAnchors[`${chKey}_${slotKey}`];
+      if (anchor) {
+        if (this.taserModel) this.taserModel.updateMatrixWorld(true);
+        anchor.updateWorldMatrix(true, false);
+        return anchor.getWorldPosition(targetVec);
+      }
+    }
+
     activeCamera.getWorldPosition(this._wireCamPos);
     activeCamera.getWorldQuaternion(this._wireCamQuat);
 
@@ -1387,10 +1957,11 @@ export class TaserScene {
     return targetVec.copy(this._wireCamPos).add(this._wireTemp);
   }
 
-  createDynamicCopperWireMesh(segments = 24, radialSides = 4, radius = 0.0017) {
+  createDynamicCopperWireMesh(segments = 24, radialSides = 6, radius = 0.00085) {
     const ringCount = segments + 1;
     const vertexCount = ringCount * radialSides;
     const positions = new Float32Array(vertexCount * 3);
+    const normals = new Float32Array(vertexCount * 3);
     const indices = [];
 
     for (let s = 0; s < segments; s++) {
@@ -1406,16 +1977,27 @@ export class TaserScene {
       }
     }
 
+    // Förberäkna trigonometriska vikter för rundad kopparkärna (noll allokering per frame)
+    const ringCos = new Float32Array(radialSides);
+    const ringSin = new Float32Array(radialSides);
+    for (let r = 0; r < radialSides; r++) {
+      const angle = (r / radialSides) * Math.PI * 2;
+      ringCos[r] = Math.cos(angle);
+      ringSin[r] = Math.sin(angle);
+    }
+
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
     geometry.setIndex(indices);
 
     const material = new THREE.MeshStandardMaterial({
-      color: 0xB87333, // Kopparfärgad isolerad tråd
+      color: 0xd97736, // Äkta tunn blank koppartråd (TASER 7)
       metalness: 0.72,
-      roughness: 0.28,
-      emissive: 0x3b1e08,
-      emissiveIntensity: 0.25,
+      roughness: 0.24,
+      emissive: 0x8a3d12, // Diskret varm kopparlyster så den tunna tråden syns tydligt mot mörkt golv
+      emissiveIntensity: 0.54,
+      envMapIntensity: 1.5,
       side: THREE.DoubleSide
     });
 
@@ -1439,16 +2021,22 @@ export class TaserScene {
       controlPoints,
       segments,
       radialSides,
+      ringCos,
+      ringSin,
       radius
     };
   }
 
   updateCopperTubeGeometry(wire, launchFraction = 1.0) {
     const posAttr = wire.mesh.geometry.attributes.position;
+    const normAttr = wire.mesh.geometry.attributes.normal;
     const posArr = posAttr.array;
+    const normArr = normAttr ? normAttr.array : null;
     const segs = wire.segments;
     const sides = wire.radialSides;
     const radius = wire.radius;
+    const ringCos = wire.ringCos;
+    const ringSin = wire.ringSin;
     const maxU = Math.max(0.03, Math.min(1.0, launchFraction));
 
     for (let s = 0; s <= segs; s++) {
@@ -1475,33 +2063,38 @@ export class TaserScene {
       this._wireB.crossVectors(this._wireTan, this._wireN).normalize();
 
       const baseIdx = s * sides * 3;
-      // 4-sidig rundad kopparkärna (diamond/square cross-section) utan allokeringar
-      const r0x = this._wireN.x * radius;
-      const r0y = this._wireN.y * radius;
-      const r0z = this._wireN.z * radius;
-      const r1x = this._wireB.x * radius;
-      const r1y = this._wireB.y * radius;
-      const r1z = this._wireB.z * radius;
+      const nx = this._wireN.x;
+      const ny = this._wireN.y;
+      const nz = this._wireN.z;
+      const bx = this._wireB.x;
+      const by = this._wireB.y;
+      const bz = this._wireB.z;
+      const px = this._wirePt.x;
+      const py = this._wirePt.y;
+      const pz = this._wirePt.z;
 
-      // r = 0 (+N)
-      posArr[baseIdx] = this._wirePt.x + r0x;
-      posArr[baseIdx + 1] = this._wirePt.y + r0y;
-      posArr[baseIdx + 2] = this._wirePt.z + r0z;
-      // r = 1 (+B)
-      posArr[baseIdx + 3] = this._wirePt.x + r1x;
-      posArr[baseIdx + 4] = this._wirePt.y + r1y;
-      posArr[baseIdx + 5] = this._wirePt.z + r1z;
-      // r = 2 (-N)
-      posArr[baseIdx + 6] = this._wirePt.x - r0x;
-      posArr[baseIdx + 7] = this._wirePt.y - r0y;
-      posArr[baseIdx + 8] = this._wirePt.z - r0z;
-      // r = 3 (-B)
-      posArr[baseIdx + 9] = this._wirePt.x - r1x;
-      posArr[baseIdx + 10] = this._wirePt.y - r1y;
-      posArr[baseIdx + 11] = this._wirePt.z - r1z;
+      for (let r = 0; r < sides; r++) {
+        const c = ringCos ? ringCos[r] : Math.cos((r / sides) * Math.PI * 2);
+        const sn = ringSin ? ringSin[r] : Math.sin((r / sides) * Math.PI * 2);
+        const dirX = nx * c + bx * sn;
+        const dirY = ny * c + by * sn;
+        const dirZ = nz * c + bz * sn;
+        const idx = baseIdx + r * 3;
+
+        posArr[idx] = px + dirX * radius;
+        posArr[idx + 1] = py + dirY * radius;
+        posArr[idx + 2] = pz + dirZ * radius;
+
+        if (normArr) {
+          normArr[idx] = dirX;
+          normArr[idx + 1] = dirY;
+          normArr[idx + 2] = dirZ;
+        }
+      }
     }
 
     posAttr.needsUpdate = true;
+    if (normAttr) normAttr.needsUpdate = true;
   }
 
   createProbeMesh() {
@@ -1520,7 +2113,13 @@ export class TaserScene {
     const collarGeo = new THREE.CylinderGeometry(0.0052, 0.0046, 0.036, 8);
     collarGeo.rotateX(-Math.PI / 2);
     collarGeo.translate(0, 0, 0.028);
-    const collarMat = new THREE.MeshStandardMaterial({ color: 0xB87333, metalness: 0.72, roughness: 0.3 });
+    const collarMat = new THREE.MeshStandardMaterial({
+      color: 0xd97736,
+      metalness: 0.78,
+      roughness: 0.24,
+      emissive: 0x5c280b,
+      emissiveIntensity: 0.30
+    });
     const collarMesh = new THREE.Mesh(collarGeo, collarMat);
     collarMesh.userData.isDart = true;
     dartGroup.add(collarMesh);
@@ -1632,7 +2231,7 @@ export class TaserScene {
     }
 
     const spawnWireEntry = (dart, wireAnchor, slot) => {
-      const wireObj = this.createDynamicCopperWireMesh(24, 4, 0.0017);
+      const wireObj = this.createDynamicCopperWireMesh(24, 6, 0.00085);
       this.scene.add(wireObj.mesh);
 
       const wireEntry = {
@@ -1694,8 +2293,12 @@ export class TaserScene {
   updateStiffFall(delta) {
     if (!this.isTased || !this.taserGroup) return;
 
+    this.taserGroup.rotation.order = 'YXZ';
     const targetAngle = -Math.PI / 2; // Flat on back (-90 degrees)
     const currentAngle = this.taserGroup.rotation.x;
+    const basePos = this.taserGroup.userData.preFallPos || this.taserGroup.userData.startPos || this._v1.set(0, 0, 0);
+    const backOffset = this.mannequinBackOffset || 0.18;
+    const yaw = this.taserGroup.rotation.y || 0;
 
     if (currentAngle > targetAngle + 0.005) {
       // Gravitational acceleration: angular velocity increases as center of mass shifts backwards
@@ -1713,24 +2316,21 @@ export class TaserScene {
       }
       this.taserGroup.rotation.x = nextAngle;
 
-      // WebXR AR Pivot & Floor Offset compensation:
-      // När figuren faller runt sin mittpunkt roteras den så att kroppen annars skär genom golvet.
-      // Genom att applicera en dynamisk Y-offset (-fallProgress * 0.5) landar figuren plant OVANPÅ golvet.
-      const fallProgress = Math.min(1.0, Math.abs(nextAngle) / (Math.PI / 2));
-      const basePos = this.taserGroup.userData.preFallPos || this.taserGroup.userData.startPos || this._v1.set(0, 0, 0);
+      // Korrekt golvkollision: eftersom fötterna sitter vid y = 0 och ryggen bakom z = 0 (-backOffset),
+      // lyfter vi gruppen med +sin(|angle|) * backOffset så rygg, skuldror och huvud landar plant OVANPÅ golvet (y >= 0).
+      const absAngle = Math.abs(nextAngle);
+      const fallProgress = Math.min(1.0, absAngle / (Math.PI / 2));
+      this.taserGroup.position.y = basePos.y + Math.sin(absAngle) * backOffset;
 
-      // Dynamisk Y-offset i lerp-loopen:
-      this.taserGroup.position.y = basePos.y - fallProgress * 0.5;
-
-      // Håll hälarna fixerade vid marken som rotationsaxel längs Z:
-      const zOffset = -fallProgress * 0.35;
-      this.taserGroup.position.z = basePos.z + zOffset;
+      const backShift = fallProgress * 0.12;
+      this.taserGroup.position.x = basePos.x - Math.sin(yaw) * backShift;
+      this.taserGroup.position.z = basePos.z - Math.cos(yaw) * backShift;
     } else {
-      // Fully settled flat on the floor
+      // Fully settled flat on top of the floor (zero clipping)
       this.taserGroup.rotation.x = targetAngle;
-      const basePos = this.taserGroup.userData.preFallPos || this.taserGroup.userData.startPos || this._v1.set(0, 0, 0);
-      this.taserGroup.position.y = basePos.y - 0.5;
-      this.taserGroup.position.z = basePos.z - 0.35;
+      this.taserGroup.position.y = basePos.y + backOffset;
+      this.taserGroup.position.x = basePos.x - Math.sin(yaw) * 0.12;
+      this.taserGroup.position.z = basePos.z - Math.cos(yaw) * 0.12;
     }
   }
 
@@ -1804,32 +2404,111 @@ export class TaserScene {
     }
   }
 
+  disposeMaterial(material) {
+    if (!material) return;
+    if (Array.isArray(material)) {
+      for (let i = 0; i < material.length; i++) {
+        this.disposeMaterial(material[i]);
+      }
+      return;
+    }
+    const texKeys = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'alphaMap', 'aoMap'];
+    for (let i = 0; i < texKeys.length; i++) {
+      const tex = material[texKeys[i]];
+      if (tex && typeof tex.dispose === 'function') {
+        tex.dispose();
+      }
+    }
+    if (typeof material.dispose === 'function') {
+      material.dispose();
+    }
+  }
+
+  disposeObject3D(rootObj) {
+    if (!rootObj) return;
+    if (rootObj.parent) {
+      rootObj.parent.remove(rootObj);
+    } else if (this.scene && rootObj !== this.scene) {
+      this.scene.remove(rootObj);
+    }
+    if (typeof rootObj.traverse === 'function') {
+      rootObj.traverse((node) => {
+        if (node.geometry && typeof node.geometry.dispose === 'function') {
+          node.geometry.dispose();
+        }
+        if (node.material) {
+          this.disposeMaterial(node.material);
+        }
+      });
+    } else {
+      if (rootObj.geometry && typeof rootObj.geometry.dispose === 'function') {
+        rootObj.geometry.dispose();
+      }
+      if (rootObj.material) {
+        this.disposeMaterial(rootObj.material);
+      }
+    }
+  }
+
+  setPerformanceProfile(profile = 'standard') {
+    const nextProfile = (profile === 'ar' || profile === 'vr') ? profile : 'standard';
+    if (this._perfProfile === nextProfile && this.renderer) return;
+    this._perfProfile = nextProfile;
+
+    if (!this.renderer) return;
+    const rawDpr = (typeof window !== 'undefined' && window.devicePixelRatio) ? window.devicePixelRatio : 1;
+    const isLightProfile = nextProfile === 'ar' || nextProfile === 'vr';
+    const targetDpr = this.isSoftwareGl
+      ? 1
+      : Math.min(rawDpr, isLightProfile ? 1.25 : 1.75);
+
+    if (!this.renderer.xr || !this.renderer.xr.isPresenting) {
+      try {
+        this.renderer.setPixelRatio(targetDpr);
+      } catch (_) {}
+    }
+
+    const enableShadows = !this.isSoftwareGl && !isLightProfile;
+    this.renderer.shadowMap.enabled = enableShadows;
+    this.renderer.shadowMap.autoUpdate = enableShadows;
+    if (this.dirLight) {
+      this.dirLight.castShadow = enableShadows;
+    }
+  }
+
   clearWiresAndDarts() {
     this.wiresVisible = false;
     this.activeWires.forEach((w) => {
       if (w.mesh) {
         w.mesh.visible = false;
-        this.scene.remove(w.mesh);
-        if (w.mesh.geometry) w.mesh.geometry.dispose();
-        if (w.mesh.material) w.mesh.material.dispose();
+        this.disposeObject3D(w.mesh);
       }
       if (w.line) {
         w.line.visible = false;
-        this.scene.remove(w.line);
-        if (w.line.geometry) w.line.geometry.dispose();
-        if (w.line.material) w.line.material.dispose();
+        this.disposeObject3D(w.line);
       }
     });
     this.activeWires = [];
 
     this.activeDarts.forEach((d) => {
-      if (d.parent) d.parent.remove(d);
-      d.traverse((c) => {
-        if (c.geometry) c.geometry.dispose();
-        if (c.material) c.material.dispose();
-      });
+      this.disposeObject3D(d);
     });
     this.activeDarts = [];
+  }
+
+  dispose() {
+    this.clearWiresAndDarts();
+    if (typeof this.stopWarningArc === 'function') {
+      try { this.stopWarningArc(); } catch (_) {}
+    }
+    if (this._envRenderTarget && typeof this._envRenderTarget.dispose === 'function') {
+      this._envRenderTarget.dispose();
+      this._envRenderTarget = null;
+    }
+    if (this.renderer && typeof this.renderer.dispose === 'function') {
+      try { this.renderer.setAnimationLoop(null); } catch (_) {}
+      this.renderer.dispose();
+    }
   }
 
   updateWireDynamics(activeCamera, delta = 0.016) {
@@ -1939,22 +2618,26 @@ export class TaserScene {
     if (this.renderer) {
       this.renderer.setClearColor(0x000000, 0);
     }
+    const isVR = (typeof window !== 'undefined' && (window.appMode === 'vr' || window.appMode === 'vr-headset' || document.body.classList.contains('vr-active')));
+    this.setPerformanceProfile(isVR ? 'vr' : 'ar');
     setTimeout(() => this.onResize(), 50);
   }
 
   disableARMode() {
-    const isVR = (typeof window !== 'undefined' && (window.appMode === 'vr' || document.body.classList.contains('vr-active')));
+    const isVR = (typeof window !== 'undefined' && (window.appMode === 'vr' || window.appMode === 'vr-headset' || document.body.classList.contains('vr-active')));
     if (isVR) {
       this.scene.background = null;
       if (this.renderer) {
         this.renderer.setClearColor(0x000000, 0);
       }
+      this.setPerformanceProfile('vr');
     } else {
       if (!this.defaultBackground) this.defaultBackground = new THREE.Color(0x050505);
       this.scene.background = this.defaultBackground;
       if (this.renderer) {
         this.renderer.setClearColor(0x050505, 1);
       }
+      this.setPerformanceProfile('standard');
     }
     setTimeout(() => this.onResize(), 50);
   }
@@ -1980,10 +2663,10 @@ export class TaserScene {
             child.visible = false;
             return;
           }
-          // Knife and Baton visibility is controlled separately by threat escalation
+          // Threat weapons visibility is controlled separately by threat escalation
           if (
-            child === this.knifeMesh || (child.parent && child.parent === this.knifeMesh) ||
-            child === this.batonMesh || (child.parent && child.parent === this.batonMesh)
+            (child.userData && child.userData.isThreatWeapon) ||
+            (child.parent && child.parent.userData && child.parent.userData.isThreatWeapon)
           ) {
             return;
           }
@@ -2427,6 +3110,500 @@ export class TaserScene {
       return { hit: true, isDummyHit, isRoomHit, distance: dist, spreadMeters, point: topPoint };
     }
     return { hit: false };
+  }
+
+  setupTrainingRange() {
+    this.trainingRangeGroup = new THREE.Group();
+    this.trainingRangeGroup.name = 'TacticalTrainingHall';
+
+    // 1. Procedural Tactical Concrete Floor Texture with painted TASER 7 Range Rings (1.2m CQ, 3.5m SO, 5.0m, 7.6m MAX)
+    const size = 1024;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    const cx = size / 2;
+    const cy = size / 2;
+    const floorSizeMeters = 20;
+    const pxPerMeter = size / floorSizeMeters;
+
+    // Matte slate concrete base with subtle radial arena gradient
+    const bgGrad = ctx.createRadialGradient(cx, cy, 40, cx, cy, size * 0.52);
+    bgGrad.addColorStop(0, '#1c222e');
+    bgGrad.addColorStop(0.55, '#141923');
+    bgGrad.addColorStop(1, '#0b0f17');
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, size, size);
+
+    // Subtle concrete micro-grain tiles
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.035)';
+    ctx.lineWidth = 1;
+    const tileStep = pxPerMeter * 1.0;
+    for (let x = 0; x <= size; x += tileStep) {
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, size); ctx.stroke();
+    }
+    for (let y = 0; y <= size; y += tileStep) {
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(size, y); ctx.stroke();
+    }
+
+    // Painted tactical range distance circles (no RingGeometry — drawn directly on procedural floor texture!)
+    const rings = [
+      { m: 1.2, label: '1.2M CQ MIN', color: 'rgba(252, 190, 0, 0.42)', dash: [8, 6] },
+      { m: 3.5, label: '3.5M SO 3.5°', color: 'rgba(56, 189, 248, 0.42)', dash: [10, 6] },
+      { m: 5.0, label: '5.0M', color: 'rgba(148, 163, 184, 0.28)', dash: [6, 8] },
+      { m: 7.6, label: '7.6M MAX (25 FT)', color: 'rgba(239, 68, 68, 0.48)', dash: [] }
+    ];
+    ctx.font = 'bold 18px monospace';
+    ctx.textAlign = 'center';
+    rings.forEach((r) => {
+      const rad = r.m * pxPerMeter;
+      ctx.save();
+      ctx.strokeStyle = r.color;
+      ctx.lineWidth = r.m === 7.6 ? 3 : 2;
+      ctx.setLineDash(r.dash);
+      ctx.beginPath();
+      ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = r.color;
+      ctx.fillText(r.label, cx, cy + rad - 6);
+      ctx.restore();
+    });
+
+    // Center firing lane guideline
+    ctx.strokeStyle = 'rgba(252, 190, 0, 0.18)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy + 0.5 * pxPerMeter);
+    ctx.lineTo(cx, cy + 7.6 * pxPerMeter);
+    ctx.stroke();
+
+    const floorTex = new THREE.CanvasTexture(canvas);
+    floorTex.colorSpace = THREE.SRGBColorSpace;
+    floorTex.anisotropy = this.renderer ? this.renderer.capabilities.getMaxAnisotropy() : 4;
+
+    const floorMat = new THREE.MeshStandardMaterial({
+      map: floorTex,
+      roughness: 0.86,
+      metalness: 0.08,
+      polygonOffset: true,
+      polygonOffsetFactor: 1,
+      polygonOffsetUnits: 1
+    });
+    const floorMesh = new THREE.Mesh(new THREE.PlaneGeometry(floorSizeMeters, floorSizeMeters), floorMat);
+    floorMesh.rotation.x = -Math.PI / 2;
+    floorMesh.position.y = -0.002;
+    floorMesh.receiveShadow = true;
+    floorMesh.name = 'TacticalRangeFloor';
+    this.trainingRangeGroup.add(floorMesh);
+
+    // 2. Architectural Indoor Training Hall Perimeter (matte columns + subtle backstop bay accent)
+    const wallMat = new THREE.MeshStandardMaterial({ color: 0x121722, roughness: 0.88, metalness: 0.14 });
+    const trimMat = new THREE.MeshStandardMaterial({ color: 0x242c3b, roughness: 0.55, metalness: 0.35 });
+    const accentMat = new THREE.MeshBasicMaterial({ color: 0xfcbe00 });
+    const lightStripMat = new THREE.MeshBasicMaterial({ color: 0xdbeafe });
+
+    const wallRadius = 11.2;
+    const pillarCount = 8;
+    const pillarGeo = new THREE.BoxGeometry(0.45, 4.4, 0.45);
+    const stripGeo = new THREE.BoxGeometry(2.8, 0.05, 0.08);
+    for (let i = 0; i < pillarCount; i++) {
+      const ang = (i / pillarCount) * Math.PI * 2 + Math.PI / 8;
+      const px = Math.sin(ang) * wallRadius;
+      const pz = Math.cos(ang) * wallRadius;
+      const pillar = new THREE.Mesh(pillarGeo, trimMat);
+      pillar.position.set(px, 2.2, pz);
+      pillar.lookAt(0, 2.2, 0);
+      this.trainingRangeGroup.add(pillar);
+
+      const band = new THREE.Mesh(new THREE.BoxGeometry(0.47, 0.06, 0.47), accentMat);
+      band.position.set(px, 1.15, pz);
+      band.lookAt(0, 1.15, 0);
+      this.trainingRangeGroup.add(band);
+    }
+
+    // Backstop baffle panel behind mannequin + overhead light strips for realistic range reflections
+    const backWall = new THREE.Mesh(new THREE.BoxGeometry(11.5, 4.4, 0.25), wallMat);
+    backWall.position.set(0, 2.2, -9.8);
+    this.trainingRangeGroup.add(backWall);
+
+    const yellowStripe = new THREE.Mesh(new THREE.BoxGeometry(11.2, 0.07, 0.04), accentMat);
+    yellowStripe.position.set(0, 1.15, -9.65);
+    this.trainingRangeGroup.add(yellowStripe);
+
+    [-3.2, 0, 3.2].forEach((zPos) => {
+      const overhead = new THREE.Mesh(stripGeo, lightStripMat);
+      overhead.position.set(0, 4.2, zPos);
+      this.trainingRangeGroup.add(overhead);
+    });
+
+    this.scene.add(this.trainingRangeGroup);
+
+    // 3. Soft radial contact shadow directly beneath the mannequin so it stays grounded
+    const shCanvas = document.createElement('canvas');
+    shCanvas.width = 128;
+    shCanvas.height = 128;
+    const sCtx = shCanvas.getContext('2d');
+    const sGrad = sCtx.createRadialGradient(64, 64, 6, 64, 64, 60);
+    sGrad.addColorStop(0, 'rgba(0, 0, 0, 0.62)');
+    sGrad.addColorStop(0.55, 'rgba(0, 0, 0, 0.28)');
+    sGrad.addColorStop(1, 'rgba(0, 0, 0, 0.0)');
+    sCtx.fillStyle = sGrad;
+    sCtx.fillRect(0, 0, 128, 128);
+    const shadowTex = new THREE.CanvasTexture(shCanvas);
+    const contactShadow = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.95, 0.95),
+      new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false, opacity: 0.85 })
+    );
+    contactShadow.rotation.x = -Math.PI / 2;
+    contactShadow.position.y = 0.006;
+    contactShadow.name = 'MannequinContactShadow';
+    this.trainingRangeGroup.add(contactShadow);
+    this.contactShadow = contactShadow;
+  }
+
+  setupFPSWeaponViewmodel() {
+    this.fpsWeaponGroup = new THREE.Group();
+    this.fpsWeaponGroup.name = 'FPS_Taser7_Viewmodel';
+    this.fpsWeaponGroup.frustumCulled = false;
+
+    // Kinematics state (smooth spring/damping — zero snapping)
+    this._fpsBobPhase = 0;
+    this._fpsRecoil = 0;
+    this._fpsTiltRoll = 0;
+    this._fpsTiltVelocity = 0;
+    this._fpsCantRad = 0;
+    this._fpsArmedBlend = 0;
+    this._fpsLastCidSig = '';
+
+    // PBR Materials with >= 0.25 roughness separation between polymer, grip rubber, steel, and optics
+    const yellowMat = new THREE.MeshStandardMaterial({ color: 0xfcbe00, roughness: 0.36, metalness: 0.08 });
+    const matteBlackMat = new THREE.MeshStandardMaterial({ color: 0x16191f, roughness: 0.72, metalness: 0.18 });
+    const gripRubberMat = new THREE.MeshStandardMaterial({ color: 0x0f1116, roughness: 0.92, metalness: 0.04 });
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0xdbe2ea, roughness: 0.16, metalness: 0.94 });
+    const redDotMat = new THREE.MeshBasicMaterial({ color: 0xff2e2e });
+    const sightGreenMat = new THREE.MeshBasicMaterial({ color: 0x38ff7a });
+
+    this._fpsBay1Mat = new THREE.MeshStandardMaterial({ color: 0x181b22, roughness: 0.65, metalness: 0.15 });
+    this._fpsBay2Mat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.58, metalness: 0.22 });
+    this._fpsLedMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      emissive: 0xfff8e1,
+      emissiveIntensity: 0.0,
+      roughness: 0.12,
+      metalness: 0.1
+    });
+
+    // 1. Primary Upper Receiver / Slide (matte obsidian polymer)
+    const upperBody = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.042, 0.185), matteBlackMat);
+    upperBody.position.set(0, 0.018, -0.02);
+    this.fpsWeaponGroup.add(upperBody);
+
+    // 2. Signature Axon Safety Yellow Lower Chassis & Trigger Guard
+    const lowerChassis = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.028, 0.172), yellowMat);
+    lowerChassis.position.set(0, -0.014, -0.014);
+    this.fpsWeaponGroup.add(lowerChassis);
+
+    // 3. Ergonomic Angled Pistol Grip (Axon Yellow core + black overmolded side panels)
+    const gripGroup = new THREE.Group();
+    gripGroup.position.set(0, -0.068, 0.048);
+    gripGroup.rotation.x = 0.26;
+    const gripCore = new THREE.Mesh(new THREE.BoxGeometry(0.040, 0.098, 0.050), yellowMat);
+    gripGroup.add(gripCore);
+    const gripPanel = new THREE.Mesh(new THREE.BoxGeometry(0.043, 0.082, 0.036), gripRubberMat);
+    gripPanel.position.set(0, 0.002, 0.002);
+    gripGroup.add(gripPanel);
+
+    // 4. Removable Tactical Battery Pack at bottom of grip
+    this._fpsBatteryMesh = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.026, 0.054), matteBlackMat);
+    this._fpsBatteryMesh.position.set(0, -0.058, 0);
+    gripGroup.add(this._fpsBatteryMesh);
+    this.fpsWeaponGroup.add(gripGroup);
+
+    // 5. Dual Front Cartridge Bays (Bay 1 Left: 12° CQ Black, Bay 2 Right: 3.5° SO Gray)
+    const bayHousing = new THREE.Mesh(new THREE.BoxGeometry(0.060, 0.056, 0.044), matteBlackMat);
+    bayHousing.position.set(0, 0.004, -0.125);
+    this.fpsWeaponGroup.add(bayHousing);
+
+    this._fpsBay1Mesh = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.048, 0.036), this._fpsBay1Mat);
+    this._fpsBay1Mesh.position.set(-0.015, 0.004, -0.138);
+    this.fpsWeaponGroup.add(this._fpsBay1Mesh);
+
+    this._fpsBay2Mesh = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.048, 0.036), this._fpsBay2Mat);
+    this._fpsBay2Mesh.position.set(0.015, 0.004, -0.138);
+    this.fpsWeaponGroup.add(this._fpsBay2Mesh);
+
+    // Exakta mynningsankare på frontluckorna (Bay 1 vänster / Bay 2 höger, övre + undre pilutgång)
+    this._fpsMuzzleAnchors = {};
+    [
+      ['1_top', -0.015, 0.014, -0.158],
+      ['1_bottom', -0.015, -0.006, -0.158],
+      ['2_top', 0.015, 0.014, -0.158],
+      ['2_bottom', 0.015, -0.006, -0.158]
+    ].forEach(([key, ax, ay, az]) => {
+      const anchor = new THREE.Object3D();
+      anchor.name = `FPS_Muzzle_${key}`;
+      anchor.position.set(ax, ay, az);
+      this.fpsWeaponGroup.add(anchor);
+      this._fpsMuzzleAnchors[key] = anchor;
+    });
+
+    // 6. Metallic Front Spark Electrodes
+    const electrodeGeo = new THREE.CylinderGeometry(0.0022, 0.0022, 0.014, 8);
+    [-0.022, 0.022].forEach((ex) => {
+      const pin = new THREE.Mesh(electrodeGeo, steelMat);
+      pin.rotation.x = Math.PI / 2;
+      pin.position.set(ex, 0.022, -0.156);
+      this.fpsWeaponGroup.add(pin);
+    });
+
+    // 7. Front Tactical LED Lens Emitter
+    const ledLens = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, 0.006, 12), this._fpsLedMat);
+    ledLens.rotation.x = Math.PI / 2;
+    ledLens.position.set(0, -0.018, -0.146);
+    this.fpsWeaponGroup.add(ledLens);
+
+    // 8. Top Sight Rail & 3-Dot Fiber-Optic Sights
+    const rearLeftSight = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.008, 0.008), matteBlackMat);
+    rearLeftSight.position.set(-0.015, 0.042, 0.062);
+    this.fpsWeaponGroup.add(rearLeftSight);
+    const rearRightSight = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.008, 0.008), matteBlackMat);
+    rearRightSight.position.set(0.015, 0.042, 0.062);
+    this.fpsWeaponGroup.add(rearRightSight);
+
+    [-0.015, 0.015].forEach((sx) => {
+      const dot = new THREE.Mesh(new THREE.SphereGeometry(0.0021, 8, 8), sightGreenMat);
+      dot.position.set(sx, 0.043, 0.0665);
+      this.fpsWeaponGroup.add(dot);
+    });
+
+    const frontSight = new THREE.Mesh(new THREE.BoxGeometry(0.005, 0.010, 0.009), matteBlackMat);
+    frontSight.position.set(0, 0.043, -0.105);
+    this.fpsWeaponGroup.add(frontSight);
+    const frontDot = new THREE.Mesh(new THREE.SphereGeometry(0.0022, 8, 8), sightGreenMat);
+    frontDot.position.set(0, 0.045, -0.100);
+    this.fpsWeaponGroup.add(frontDot);
+
+    // 9. Recessed Live 3D Rear CID Screen (updates dynamically from FSM!)
+    this._fpsCidCanvas = document.createElement('canvas');
+    this._fpsCidCanvas.width = 256;
+    this._fpsCidCanvas.height = 96;
+    this._fpsCidTexture = new THREE.CanvasTexture(this._fpsCidCanvas);
+    this._fpsCidTexture.colorSpace = THREE.SRGBColorSpace;
+    const cidBezel = new THREE.Mesh(new THREE.BoxGeometry(0.046, 0.022, 0.006), gripRubberMat);
+    cidBezel.position.set(0, 0.020, 0.072);
+    this.fpsWeaponGroup.add(cidBezel);
+    const cidPlane = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.040, 0.016),
+      new THREE.MeshBasicMaterial({ map: this._fpsCidTexture, toneMapped: false })
+    );
+    cidPlane.position.set(0, 0.020, 0.0755);
+    this.fpsWeaponGroup.add(cidPlane);
+
+    // 10. Ambidextrous Safety Levers (visibly flip UP when ARMED, exposing red dot)
+    this._fpsSafetyGroup = new THREE.Group();
+    this._fpsSafetyGroup.position.set(0, -0.006, 0.056);
+    [-0.029, 0.029].forEach((sideX) => {
+      const lever = new THREE.Mesh(new THREE.BoxGeometry(0.005, 0.010, 0.024), gripRubberMat);
+      lever.position.set(sideX, 0, -0.006);
+      this._fpsSafetyGroup.add(lever);
+    });
+    this.fpsWeaponGroup.add(this._fpsSafetyGroup);
+
+    this._fpsArmedDot = new THREE.Mesh(new THREE.SphereGeometry(0.0024, 8, 8), redDotMat);
+    this._fpsArmedDot.position.set(-0.0275, -0.002, 0.062);
+    this._fpsArmedDot.visible = false;
+    this.fpsWeaponGroup.add(this._fpsArmedDot);
+
+    // 11. Ambidextrous Side ARC Switches
+    [-0.030, 0.030].forEach((sideX) => {
+      const arcSwitch = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.016, 0.016), steelMat);
+      arcSwitch.position.set(sideX, 0.008, -0.022);
+      this.fpsWeaponGroup.add(arcSwitch);
+    });
+
+    // Base FPS stance position (bottom-right tactical viewmodel)
+    this.fpsWeaponGroup.position.set(0.135, -0.142, -0.315);
+    this.taserModel.add(this.fpsWeaponGroup);
+    this.update3DCIDTexture({});
+  }
+
+  triggerWeaponRecoil() {
+    this._fpsRecoil = 1.0;
+  }
+
+  triggerTiltSelectAnim(direction = 1) {
+    this._fpsTiltVelocity = direction * 6.8;
+  }
+
+  update3DCIDTexture(state = {}) {
+    if (!this._fpsCidCanvas || !this._fpsCidTexture) return;
+    const sig = `${!!state.hasBattery}|${!!state.isSafe}|${!!state.isFunk}|${!!state.stealth}|${state.ch1}|${state.ch2}|${state.activeCh}|${state.battBars}|${state.cycleCount}|${!!state.syncing}`;
+    if (sig === this._fpsLastCidSig) return;
+    this._fpsLastCidSig = sig;
+
+    const ctx = this._fpsCidCanvas.getContext('2d');
+    const w = this._fpsCidCanvas.width;
+    const h = this._fpsCidCanvas.height;
+
+    // OFF when unpowered or safe
+    if (!state.hasBattery || state.isSafe) {
+      ctx.fillStyle = '#050608';
+      ctx.fillRect(0, 0, w, h);
+      this._fpsCidTexture.needsUpdate = true;
+      return;
+    }
+
+    const isFunk = !!state.isFunk;
+    ctx.fillStyle = isFunk ? '#FCBE00' : '#050608';
+    ctx.fillRect(0, 0, w, h);
+
+    const fg = isFunk ? '#050505' : (state.stealth ? 'rgba(255, 255, 0, 0.35)' : '#ffff00');
+    ctx.strokeStyle = fg;
+    ctx.fillStyle = fg;
+
+    if (state.syncing) {
+      ctx.font = 'bold 34px monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('SYNC', w / 2, h / 2);
+      this._fpsCidTexture.needsUpdate = true;
+      return;
+    }
+
+    if (state.cycleCount && state.cycleCount > 0) {
+      ctx.font = 'bold 58px monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = state.cycleCount > 5 ? '#ff4444' : fg;
+      ctx.fillText(String(state.cycleCount), w / 2, h / 2 + 2);
+      this._fpsCidTexture.needsUpdate = true;
+      return;
+    }
+
+    // Draw Bay 1 (left), Battery (center), Bay 2 (right)
+    const drawBay = (cx, st, isActive) => {
+      const bx = cx - 22;
+      const by = 16;
+      ctx.lineWidth = isActive ? 5 : 3;
+      if (st === 'empty') {
+        ctx.setLineDash([7, 4]);
+        ctx.strokeRect(bx, by, 44, 44);
+        ctx.setLineDash([]);
+        ctx.beginPath();
+        ctx.moveTo(bx + 8, by + 36);
+        ctx.lineTo(bx + 36, by + 8);
+        ctx.stroke();
+      } else {
+        ctx.strokeRect(bx, by, 44, 44);
+        if (st === 'fired') {
+          ctx.beginPath();
+          ctx.moveTo(bx + 8, by + 8);
+          ctx.lineTo(bx + 36, by + 36);
+          ctx.moveTo(bx + 36, by + 8);
+          ctx.lineTo(bx + 8, by + 36);
+          ctx.stroke();
+        }
+      }
+      if (isActive) {
+        ctx.fillRect(bx - 2, 70, 48, 7);
+      }
+    };
+
+    drawBay(56, state.ch1 || 'empty', (state.activeCh || 1) === 1);
+    drawBay(200, state.ch2 || 'empty', (state.activeCh || 1) === 2);
+
+    // Center 5-bar Battery icon
+    const bX = 114;
+    const bY = 18;
+    ctx.fillRect(bX + 8, bY - 6, 12, 6);
+    ctx.lineWidth = 3;
+    ctx.strokeRect(bX, bY, 28, 52);
+    const bars = Math.max(0, Math.min(5, state.battBars ?? 5));
+    for (let i = 0; i < bars; i++) {
+      ctx.fillRect(bX + 4, bY + 42 - i * 9, 20, 6);
+    }
+
+    this._fpsCidTexture.needsUpdate = true;
+  }
+
+  updateFPSWeapon(delta, state = {}) {
+    if (!this.fpsWeaponGroup) return;
+    const dt = Math.min(Math.max(delta || 0.016, 0.001), 0.05);
+
+    const visible = Boolean(state.visible);
+    this.fpsWeaponGroup.visible = visible;
+    if (!visible) return;
+
+    const armedTarget = (state.hasBattery && !state.isSafe) ? 1.0 : 0.0;
+    this._fpsArmedBlend = THREE.MathUtils.damp(this._fpsArmedBlend, armedTarget, 9, dt);
+
+    // Smooth walking bob & breathing sway
+    const walkSpeed = state.isMoving ? (state.isSprinting ? 11.5 : 8.0) : 1.7;
+    this._fpsBobPhase += dt * walkSpeed;
+    const bobAmpX = state.isMoving ? 0.0085 : 0.0016;
+    const bobAmpY = state.isMoving ? 0.0065 : 0.0022;
+    const swayX = Math.cos(this._fpsBobPhase * 0.5) * bobAmpX;
+    const swayY = Math.abs(Math.sin(this._fpsBobPhase * 0.5)) * bobAmpY;
+
+    // Recoil spring decay
+    this._fpsRecoil = THREE.MathUtils.damp(this._fpsRecoil, 0, 14, dt);
+
+    // Tilt Select wrist-flick spring + kontinuerlig vapenlutning (cant/roll)
+    this._fpsTiltRoll += this._fpsTiltVelocity * dt;
+    this._fpsTiltVelocity = THREE.MathUtils.damp(this._fpsTiltVelocity, -this._fpsTiltRoll * 28, 12, dt);
+    this._fpsTiltRoll = THREE.MathUtils.damp(this._fpsTiltRoll, 0, 7, dt);
+
+    const targetCantRad = THREE.MathUtils.degToRad(-(Number(state.tiltDeg) || 0));
+    this._fpsCantRad = THREE.MathUtils.damp(this._fpsCantRad || 0, targetCantRad, 12, dt);
+
+    // Low-ready when SAFE, raised tactical alignment when ARMED
+    const baseX = THREE.MathUtils.lerp(0.145, 0.115, this._fpsArmedBlend);
+    const baseY = THREE.MathUtils.lerp(-0.165, -0.128, this._fpsArmedBlend);
+    const baseZ = THREE.MathUtils.lerp(-0.305, -0.325, this._fpsArmedBlend) + this._fpsRecoil * 0.028;
+
+    this.fpsWeaponGroup.position.set(baseX + swayX, baseY - swayY + this._fpsRecoil * 0.012, baseZ);
+    this.fpsWeaponGroup.rotation.set(
+      THREE.MathUtils.lerp(-0.22, 0.01, this._fpsArmedBlend) + this._fpsRecoil * 0.18,
+      THREE.MathUtils.lerp(0.14, 0.045, this._fpsArmedBlend),
+      THREE.MathUtils.lerp(-0.08, 0.0, this._fpsArmedBlend) + this._fpsCantRad + this._fpsTiltRoll * 0.35
+    );
+    if (this.taserModel) {
+      this.taserModel.updateMatrixWorld(true);
+    }
+
+    // Physical hardware parts synced to live FSM state
+    if (this._fpsBatteryMesh) {
+      this._fpsBatteryMesh.visible = !!state.hasBattery;
+    }
+    if (this._fpsSafetyGroup) {
+      this._fpsSafetyGroup.rotation.x = THREE.MathUtils.lerp(-0.45, 0.45, this._fpsArmedBlend);
+    }
+    if (this._fpsArmedDot) {
+      this._fpsArmedDot.visible = !!(state.hasBattery && !state.isSafe);
+    }
+    if (this._fpsLedMat) {
+      const ledOn = !!(state.hasBattery && !state.isSafe && state.ledEnabled && !state.stealth);
+      this._fpsLedMat.emissiveIntensity = ledOn ? 2.4 : 0.0;
+    }
+
+    // Cartridge bay visuals (Empty vs Loaded vs Fired + Loadout colors: CQ Black / SO Gray / HALT Blue)
+    const isHalt = state.loadout === 'halt';
+    const isDualCQ = state.loadout === 'dual_cq';
+    const bay1Color = isHalt ? 0x2563eb : 0x181b22;
+    const bay2Color = isHalt ? 0x2563eb : (isDualCQ ? 0x181b22 : 0x64748b);
+    if (this._fpsBay1Mesh) {
+      this._fpsBay1Mesh.visible = state.ch1 !== 'empty';
+      this._fpsBay1Mat.color.setHex(state.ch1 === 'fired' ? 0x0b0c10 : bay1Color);
+      this._fpsBay1Mesh.position.z = state.ch1 === 'fired' ? -0.130 : -0.138;
+    }
+    if (this._fpsBay2Mesh) {
+      this._fpsBay2Mesh.visible = state.ch2 !== 'empty';
+      this._fpsBay2Mat.color.setHex(state.ch2 === 'fired' ? 0x0b0c10 : bay2Color);
+      this._fpsBay2Mesh.position.z = state.ch2 === 'fired' ? -0.130 : -0.138;
+    }
+
+    this.update3DCIDTexture(state);
   }
 
   onResize() {
