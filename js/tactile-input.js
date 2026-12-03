@@ -5,7 +5,7 @@
  */
 
 export const INTERACTIVE_XR_SELECTOR =
-  '#main-container, .taser-device, .sim-controls, #btn-place-xr, #btn-back-menu, .modal-overlay, #fail-overlay, #tactical-error-banner, button, .btn, .action-btn, .safety-switch, #safety-switch, .warning-btn, #warn-left, #warn-right';
+  '#main-container, .taser-device, .sim-controls, #btn-place-xr, #btn-back-menu, .modal-overlay, #fail-overlay, #tactical-error-banner, button, .btn, .action-btn, .safety-container, .safety-switch, #safety-switch, .safety-label, #safety-label, .warning-btn-wrapper, .warning-btn, #warn-left, #warn-right, #btn-scenario, #btn-stealth';
 
 export function resolveEventElement(rawTarget) {
   if (!rawTarget) return null;

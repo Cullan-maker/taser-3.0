@@ -261,5 +261,128 @@ test('Attacks randomize CHARGE/CIRCLE/STRAIGHT movement, copper wires are slimme
   assert.match(sceneJs, /weaponWorldScale\s*=\s*1\./);
 });
 
+test('WebXR optimizes frame rate (throttled hit-test, fast XR proxy raycast, no 2D HUD churn) and maps all TASER controls cleanly', () => {
+  const appJs = fs.readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
+  const tactileJs = fs.readFileSync(new URL('../js/tactile-input.js', import.meta.url), 'utf8');
+
+  // WebXR GPU & CPU performance optimizations (native ARCore framebuffer scale; no risky 0.75x projection layer scaling)
+  assert.doesNotMatch(xrJs, /setFramebufferScaleFactor\(0\.75\)/);
+  assert.match(xrJs, /_lastEnvHitQueryMs/);
+  assert.match(xrJs, /if\s*\(this\.xrSession\)\s*return;/);
+  assert.match(sceneJs, /_xrBroadSphere/);
+  assert.match(sceneJs, /_xrLaserFrameCounter/);
+  assert.match(sceneJs, /xrRaycastProxies/);
+  assert.match(appJs, /_hudCanvasHasContent/);
+  assert.match(appJs, /_lastXrHudUpdateMs/);
+  assert.match(indexHtml, /body\.webxr-mode\s+#hud-canvas[\s\S]*?display:\s*none\s*!important;/);
+
+  // WebXR UI layout & button mappings (symmetrical grid, visible loaded-ok states, clickable safety-label & ARC wings)
+  assert.match(indexHtml, /body\.ar-combat-mode\s+\.btn-grid-compact:has\(#btn-cassette\)[\s\S]*?repeat\(3,\s*1fr\)/);
+  assert.match(indexHtml, /body\.ar-combat-mode\s+#btn-battery\.loaded-ok/);
+  assert.match(indexHtml, /body\.ar-combat-mode\s+#btn-scenario/);
+  assert.match(indexHtml, /body\.ar-combat-mode\s+\.warning-btn::after[\s\S]*?content:\s*'ARC';/);
+  assert.match(appJs, /setupTactileButton\('safety-label'/);
+  assert.match(tactileJs, /#safety-label/);
+  assert.match(tactileJs, /#btn-scenario/);
+});
+
+test('WebXR figure placement guards against double-confirm, non-finite XR camera poses, and synchronous Voice/SkinnedMesh stalls', () => {
+  const appJs = fs.readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
+
+  // Cached finite XR camera pose in TaserXR + safe fallback getter in TaserApp
+  assert.match(xrJs, /this\.lastCameraPos\s*=\s*new THREE\.Vector3/);
+  assert.match(xrJs, /this\.hasValidCameraPose\s*=\s*true/);
+  assert.match(appJs, /getSafeXRCameraPose\s*\(\)/);
+
+  // Re-entrancy guard and text-node safe filtering on placement tap
+  assert.match(appJs, /if\s*\(!this\.xr\s*\|\|\s*\(!this\.xr\.isPlacing\s*&&\s*!this\.xr\.placeMode\)\s*\|\|\s*this\._confirmingPlacement\)/);
+  assert.match(appJs, /resolveEventElement\(e\.target\)/);
+
+  // Uses upright Math.atan2 yaw instead of lookAt degeneracy and preserves startYaw in stopScenario
+  assert.match(appJs, /this\.scene\.taserGroup\.userData\.startYaw\s*=\s*faceYaw/);
+  assert.match(appJs, /this\.scene\.taserGroup\.userData\.startYaw\s*:/);
+
+  // Contact shadow follows taserGroup.position.y on AR floors and SkinnedMesh disables frustum culling glitches
+  assert.match(sceneJs, /this\.contactShadow\.position\.y\s*=\s*\(Number\.isFinite\(this\.taserGroup\.position\.y\)/);
+  assert.match(sceneJs, /child\.frustumCulled\s*=\s*false/);
+});
+
+test('WebXR detaches green placement ring after lock, cancels hit-test source, and eliminates mobile stutter sources', async () => {
+  const appJs = fs.readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
+  const poseJs = fs.readFileSync(new URL('../js/pose.js', import.meta.url), 'utf8');
+  const voiceJs = fs.readFileSync(new URL('../js/voice.js', import.meta.url), 'utf8');
+  const launcherJs = fs.readFileSync(new URL('../js/mobile-launcher.js', import.meta.url), 'utf8');
+
+  // 1. Placement marker is physically detached from scene when hidden and only re-attached via showPlacementMarker()
+  assert.match(sceneJs, /showPlacementMarker\s*\(\)/);
+  assert.match(sceneJs, /obj\.scale\.set\(0,\s*0,\s*0\)/);
+  assert.match(sceneJs, /obj\.parent\.remove\(obj\)/);
+  assert.match(xrJs, /cancelHitTestSource\s*\(\)/);
+  assert.match(appJs, /this\._placementConfirmedAt\s*=\s*performance\.now\(\)/);
+  assert.match(appJs, /performance\.now\(\)\s*-\s*this\._placementConfirmedAt\s*<\s*420/);
+
+  // 2. Runtime behavior: handleXRFrame cancels hit-test source, never queries getHitTestResults, and hides lingering ring when locked
+  const { TaserXR } = await import('../js/xr.js');
+  let hitTestCancelled = false;
+  let getHitTestResultsCalled = false;
+  let hideCalled = 0;
+  const mockReticle = { visible: true, parent: { id: 'mock-scene' } };
+  const mockScene = {
+    xrReticle: mockReticle,
+    placementMarker: mockReticle,
+    hideAllPlacementMarkers() {
+      hideCalled++;
+      mockReticle.visible = false;
+      mockReticle.parent = null;
+    },
+    renderer: {
+      xr: {
+        getReferenceSpace: () => ({})
+      }
+    }
+  };
+  const xr = new TaserXR(mockScene);
+  xr.xrSession = { requestReferenceSpace: async () => ({}) };
+  xr.isPlacing = false;
+  xr.placeMode = false;
+  xr.figureLocked = true;
+  xr.xrHitTestSource = { cancel() { hitTestCancelled = true; } };
+  xr.handleXRFrame(1000, {
+    getHitTestResults() {
+      getHitTestResultsCalled = true;
+      return [];
+    }
+  }, { position: { x: 0, y: 1.5, z: 0 }, quaternion: { x: 0, y: 0, z: 0, w: 1 } });
+
+  assert.equal(hitTestCancelled, true, 'Active xrHitTestSource must be cancelled once placement is locked');
+  assert.equal(getHitTestResultsCalled, false, 'getHitTestResults must NOT run when figure is already locked');
+  assert.equal(hideCalled, 1, 'Lingering placement marker must be immediately detached/hidden');
+  assert.equal(mockReticle.visible, false);
+  assert.equal(mockReticle.parent, null);
+
+  // 3. Anti-stutter GPU, CPU, GC, WASM, Voice, and Gamepad optimizations
+  assert.match(sceneJs, /antialias:\s*!this\.isSoftwareGl\s*&&\s*!isMobileDevice/);
+  assert.match(sceneJs, /this\.placementGround\.visible\s*=\s*!isLightProfile/);
+  assert.match(sceneJs, /this\.scene\.environment\s*=\s*nextProfile\s*===\s*'ar'\s*\?\s*null/);
+  assert.match(sceneJs, /this\._activeEffects/);
+  assert.match(sceneJs, /this\._roomHitSlots/);
+  assert.match(sceneJs, /this\._laserResultObj/);
+  assert.match(sceneJs, /this\._fingersAtRest/);
+  assert.doesNotMatch(poseJs, /constructor\s*\([^)]*\)\s*\{[\s\S]{0,600}this\.initPoseModel\(\);/);
+  assert.match(indexHtml, /function updateCIDTexture[\s\S]{0,160}if\s*\(!weaponInitialized\)\s*return;/);
+  assert.match(launcherJs, /function pollGamepad\(\)\s*\{\s*if\s*\(!hasConnectedGamepad\)\s*return;/);
+  assert.match(voiceJs, /\[900,\s*1600,\s*2600,\s*4200,\s*6000\]/);
+  assert.match(appJs, /this\._voiceToastShown/);
+  assert.match(appJs, /this\._boundCalcSpread/);
+
+  // 4. First-person TASER viewmodel & probe wire muzzle anchors MUST stay synced to camera even when warning arc is inactive
+  const updateArcBlock = sceneJs.slice(sceneJs.indexOf('updateWarningArc(activeCamera)'), sceneJs.indexOf('updateWarningArc(activeCamera)') + 450);
+  const syncIdx = updateArcBlock.indexOf('this.taserModel.position.copy(activeCamera.position)');
+  const returnIdx = updateArcBlock.indexOf('if (!this.warningArcActive) return;');
+  assert.ok(syncIdx !== -1 && returnIdx !== -1 && syncIdx < returnIdx, 'taserModel must sync to activeCamera BEFORE early-returning on !warningArcActive');
+});
+
+
+
 
 

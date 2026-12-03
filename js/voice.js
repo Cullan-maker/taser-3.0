@@ -106,18 +106,19 @@ export class TaserVoice {
   scheduleRestart() {
     if (!this.isListening || this.userExplicitStop || !this.recognition) return;
     if (this.restartTimeout) clearTimeout(this.restartTimeout);
-    const delays = [150, 300, 600, 1100, 1800];
+    // Gentle backoff avoids Android Chrome SpeechRecognition audio-focus hitches during WebXR
+    const delays = [900, 1600, 2600, 4200, 6000];
     const delay = delays[Math.min(this._restartAttempts, delays.length - 1)];
     this._restartAttempts++;
 
     this.restartTimeout = setTimeout(() => {
+      this.restartTimeout = null;
       if (!this.isListening || this.userExplicitStop || !this.recognition) return;
       try {
         this.recognition.start();
         this.notifyStatus(true, 'Lyssnar...');
       } catch (e) {
-        // Om webbläsarens ljudsession fortfarande växlar (t.ex. under WebXR), försök igen med backoff
-        if (this._restartAttempts < 8) {
+        if (this._restartAttempts < 6) {
           this.scheduleRestart();
         }
       }
@@ -127,6 +128,7 @@ export class TaserVoice {
   ensureActive() {
     if (!this.isSupported || !this.recognition) return false;
     if (!this.isListening || this.userExplicitStop) return false;
+    if (this.restartTimeout) return true;
     try {
       this.recognition.start();
       this.notifyStatus(true, 'Lyssnar...');

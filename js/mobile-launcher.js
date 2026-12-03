@@ -99,6 +99,7 @@
         let lastInputTime = 0;
         const DEBOUNCE_MS = 300;
         const prevGamepadButtons = new Array(16).fill(false);
+        let hasConnectedGamepad = false;
 
         function attachStreamToCameraFeeds(stream) {
           if (cameraFeedLeftEl) {
@@ -321,6 +322,7 @@
 
         // 4. Gamepad API Loop (Game Mode - M+B): läser av ALLA knappar buttons[0..15] + felsökningslogg
         function pollGamepad() {
+          if (!hasConnectedGamepad) return;
           if (mainMenu && mainMenu.style.display !== 'none') return;
           const app = window.taserApp;
           if (!app) return;
@@ -328,7 +330,15 @@
           const gamepads = navigator.getGamepads ? navigator.getGamepads() : null;
           if (!gamepads) return;
 
-          const gp = gamepads[0] || Array.from(gamepads).find(Boolean);
+          let gp = gamepads[0] || null;
+          if (!gp) {
+            for (let g = 0; g < gamepads.length; g++) {
+              if (gamepads[g]) {
+                gp = gamepads[g];
+                break;
+              }
+            }
+          }
           if (!gp) return;
 
           const now = performance.now();
@@ -382,12 +392,14 @@
 
         // Anslutningsstatus för Bluetooth VR-joystick
         window.addEventListener('gamepadconnected', (e) => {
+          hasConnectedGamepad = true;
           console.log('[VR JOYSTICK] Ansluten:', e.gamepad.id);
           showJoystickConnectedNotice(e.gamepad.id);
         });
 
         window.addEventListener('gamepaddisconnected', () => {
-          const stillConnected = navigator.getGamepads && Array.from(navigator.getGamepads()).some(Boolean);
+          const stillConnected = !!(navigator.getGamepads && Array.from(navigator.getGamepads()).some(Boolean));
+          hasConnectedGamepad = stillConnected;
           if (!stillConnected && joystickStatusEl) {
             joystickStatusEl.style.display = 'none';
           }
@@ -396,6 +408,7 @@
         if (navigator.getGamepads) {
           const existingGp = navigator.getGamepads()[0] || Array.from(navigator.getGamepads()).find(Boolean);
           if (existingGp) {
+            hasConnectedGamepad = true;
             showJoystickConnectedNotice(existingGp.id);
           }
         }

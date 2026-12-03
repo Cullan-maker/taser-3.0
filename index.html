@@ -1903,20 +1903,50 @@
             display: none !important;
         }
 
-        /* CLEAN & COMPACT AR UI (WebXR Active - Identisk skala och layout med Live AI + Batteri, Funk. Kontroll & Röst) */
+        /* WEBXR PRESTANDA & RENSNING: Stäng av tunga blur-filter, oanvänd 2D-canvas och onödig overlay-grafik i WebXR */
+        body.webxr-mode #hud-canvas,
+        body.ar-combat-mode #hud-canvas,
+        body.webxr-mode .fps-corner,
+        body.ar-combat-mode .fps-corner,
+        body.webxr-mode #mobile-move-joystick,
+        body.ar-combat-mode #mobile-move-joystick,
+        body.webxr-mode #btn-mobile-calibrate-gyro,
+        body.ar-combat-mode #btn-mobile-calibrate-gyro,
+        body.webxr-mode #freecam-crosshair,
+        body.ar-combat-mode #freecam-crosshair,
+        body.webxr-mode .desktop-fps-toolbar,
+        body.ar-combat-mode .desktop-fps-toolbar {
+            display: none !important;
+            visibility: hidden !important;
+            pointer-events: none !important;
+        }
+
+        body.webxr-mode #btn-back-menu,
+        body.ar-combat-mode #btn-back-menu,
+        body.webxr-mode #ar-hud-toast,
+        body.ar-combat-mode #ar-hud-toast,
+        body.webxr-mode .hud-top-badge,
+        body.ar-combat-mode .hud-top-badge,
+        body.webxr-mode #target-label,
+        body.ar-combat-mode #target-label {
+            backdrop-filter: none !important;
+            -webkit-backdrop-filter: none !important;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.55) !important;
+        }
+
+        /* CLEAN & COMPACT AR UI (WebXR Active - 1:1 skarp skala utan transform:scale-förvrängning, symmetriskt knappnät) */
         body.ar-combat-mode .main-container,
         .main-container.ar-combat-mode {
             position: fixed !important;
             bottom: 0 !important;
             left: 50% !important;
-            transform: translateX(-50%) scale(0.84) !important;
-            transform-origin: bottom center !important;
+            transform: translateX(-50%) !important;
             flex: none !important;
             height: auto !important;
             max-height: none !important;
-            width: 100% !important;
-            max-width: 340px !important;
-            padding: 0 0 env(safe-area-inset-bottom, 4px) 0 !important;
+            width: calc(100vw - 10px) !important;
+            max-width: 348px !important;
+            padding: 0 0 max(4px, env(safe-area-inset-bottom, 4px)) 0 !important;
             overflow: visible !important;
             z-index: 10005 !important;
             pointer-events: auto !important;
@@ -1930,6 +1960,8 @@
         body.ar-combat-mode .safety-container,
         body.webxr-mode #safety-switch,
         body.ar-combat-mode #safety-switch,
+        body.webxr-mode #safety-label,
+        body.ar-combat-mode #safety-label,
         body.webxr-mode .warning-btn-wrapper,
         body.ar-combat-mode .warning-btn-wrapper,
         body.webxr-mode .warning-btn,
@@ -1948,12 +1980,16 @@
         body.ar-combat-mode .sim-controls .action-btn,
         body.webxr-mode #btn-trigger,
         body.ar-combat-mode #btn-trigger,
+        body.webxr-mode #btn-scenario,
+        body.ar-combat-mode #btn-scenario,
         body.webxr-mode #btn-cassette,
         body.ar-combat-mode #btn-cassette,
         body.webxr-mode #btn-battery,
         body.ar-combat-mode #btn-battery,
         body.webxr-mode #btn-warn,
         body.ar-combat-mode #btn-warn,
+        body.webxr-mode #btn-stealth,
+        body.ar-combat-mode #btn-stealth,
         body.webxr-mode #btn-reset,
         body.ar-combat-mode #btn-reset,
         body.webxr-mode #btn-voice,
@@ -1968,6 +2004,8 @@
 
         body.webxr-mode #safety-switch,
         body.ar-combat-mode #safety-switch,
+        body.webxr-mode #safety-label,
+        body.ar-combat-mode #safety-label,
         body.webxr-mode .warning-btn,
         body.ar-combat-mode .warning-btn,
         body.webxr-mode .sim-controls .btn,
@@ -1996,14 +2034,9 @@
         body.ar-combat-mode #btn-info,
         body.ar-combat-mode .btn-place,
         body.ar-combat-mode #btn-place,
-        body.ar-combat-mode .btn-stealth,
-        body.ar-combat-mode #btn-stealth,
-        body.ar-combat-mode .btn-scenario,
-        body.ar-combat-mode #btn-scenario,
         body.ar-combat-mode .btn-kontaktstot,
         body.ar-combat-mode #btn-kontaktstot,
         body.ar-combat-mode #btn-scenario-menu,
-        body.ar-combat-mode .status-grid,
         body.ar-combat-mode .log-box,
         body.ar-combat-mode #log,
         body.ar-combat-mode .header-bar,
@@ -2011,76 +2044,86 @@
         .main-container.ar-combat-mode .btn-gyro,
         .main-container.ar-combat-mode .btn-info,
         .main-container.ar-combat-mode .btn-place,
-        .main-container.ar-combat-mode .btn-stealth,
-        .main-container.ar-combat-mode .btn-scenario,
         .main-container.ar-combat-mode .btn-kontaktstot,
         .main-container.ar-combat-mode #btn-scenario-menu,
-        .main-container.ar-combat-mode .status-grid,
         .main-container.ar-combat-mode .log-box {
             display: none !important;
         }
 
+        /* Rad 1 i WebXR: Avfyra (vänster, bredare) + Starta angrepp (höger) */
+        body.ar-combat-mode .primary-action-row,
+        .main-container.ar-combat-mode .primary-action-row {
+            display: grid !important;
+            grid-template-columns: 1.3fr 1fr !important;
+            gap: 6px !important;
+            margin-bottom: 6px !important;
+        }
+
+        /* Rad 2 i WebXR: Kassett | Batteri | Återställ (3 jämna kolumner, inga lösa halv-rader!) */
         body.ar-combat-mode .btn-grid-compact:has(#btn-cassette),
         .main-container.ar-combat-mode .btn-grid-compact:has(#btn-cassette) {
-            grid-template-columns: 1fr 1fr !important;
-            gap: 5px !important;
-            margin-bottom: 5px !important;
+            display: grid !important;
+            grid-template-columns: repeat(3, 1fr) !important;
+            gap: 6px !important;
+            margin-bottom: 6px !important;
         }
 
+        /* Rad 3 i WebXR: Funk. test | Dolt läge (2 jämna kolumner) */
         body.ar-combat-mode .btn-grid-compact:has(#btn-warn),
         .main-container.ar-combat-mode .btn-grid-compact:has(#btn-warn) {
+            display: grid !important;
             grid-template-columns: 1fr 1fr !important;
-            gap: 5px !important;
-            margin-bottom: 5px !important;
+            gap: 6px !important;
+            margin-bottom: 6px !important;
         }
 
+        /* Rad 4 i WebXR: Flytta mål | Avsluta WebXR (2 jämna kolumner) */
         body.ar-combat-mode #webxr-grip-row,
         .main-container.ar-combat-mode #webxr-grip-row {
             display: grid !important;
             grid-template-columns: 1fr 1fr !important;
-            gap: 5px !important;
-            margin-top: 2px !important;
-            margin-bottom: 4px !important;
+            gap: 6px !important;
+            margin-top: 0 !important;
+            margin-bottom: 2px !important;
             visibility: visible !important;
         }
 
         body.ar-combat-mode #extra-toggles-row,
         .main-container.ar-combat-mode #extra-toggles-row {
-            display: grid !important;
-            grid-template-columns: 1fr !important;
-            gap: 4px !important;
-            margin-top: 0 !important;
-            margin-bottom: 0 !important;
-            visibility: visible !important;
+            display: none !important;
         }
 
-        /* Behåll OLED, Säkring, Varningsknappar, Avfyra, Kassett, Batteri, Funk. Kontroll, Återställ, Röst samt Flytta Mål / Avsluta WebXR synliga och klickbara */
+        /* Behåll OLED, Säkring, ARC-sidoknappar, Statusrad, Avfyra, Angrepp, Kassett, Batteri, Återställ, Funk. test, Dolt läge, Flytta mål & Avsluta synliga */
         body.ar-combat-mode #taser-display,
         body.ar-combat-mode .safety-container,
         body.ar-combat-mode #safety-switch,
+        body.ar-combat-mode #safety-label,
         body.ar-combat-mode .warning-btn-wrapper,
         body.ar-combat-mode #warn-left,
         body.ar-combat-mode #warn-right,
         body.ar-combat-mode #btn-trigger,
+        body.ar-combat-mode #btn-scenario,
         body.ar-combat-mode #btn-cassette,
         body.ar-combat-mode #btn-battery,
         body.ar-combat-mode #btn-warn,
+        body.ar-combat-mode #btn-stealth,
         body.ar-combat-mode #btn-reset,
-        body.ar-combat-mode #btn-voice,
         body.ar-combat-mode #btn-xr-move-target,
         body.ar-combat-mode #btn-xr-exit,
         .main-container.ar-combat-mode #taser-display,
         .main-container.ar-combat-mode .safety-container,
         .main-container.ar-combat-mode #safety-switch,
+        .main-container.ar-combat-mode #safety-label,
         .main-container.ar-combat-mode .warning-btn-wrapper,
         .main-container.ar-combat-mode #warn-left,
         .main-container.ar-combat-mode #warn-right,
         .main-container.ar-combat-mode #btn-trigger,
+        .main-container.ar-combat-mode #btn-scenario,
         .main-container.ar-combat-mode #btn-cassette,
         .main-container.ar-combat-mode #btn-battery,
         .main-container.ar-combat-mode #btn-warn,
+        .main-container.ar-combat-mode #btn-stealth,
         .main-container.ar-combat-mode #btn-reset,
-        .main-container.ar-combat-mode #btn-voice,
         .main-container.ar-combat-mode #btn-xr-move-target,
         .main-container.ar-combat-mode #btn-xr-exit {
             display: inline-flex !important;
@@ -2089,44 +2132,50 @@
         body.ar-combat-mode #taser-display,
         body.ar-combat-mode .safety-container,
         body.ar-combat-mode .warning-btn-wrapper,
+        body.ar-combat-mode .mobile-status-strip,
         .main-container.ar-combat-mode #taser-display,
         .main-container.ar-combat-mode .safety-container,
-        .main-container.ar-combat-mode .warning-btn-wrapper {
+        .main-container.ar-combat-mode .warning-btn-wrapper,
+        .main-container.ar-combat-mode .mobile-status-strip {
             display: flex !important;
+            visibility: visible !important;
         }
         body.ar-combat-mode #safety-switch,
-        .main-container.ar-combat-mode #safety-switch {
+        body.ar-combat-mode #safety-label,
+        .main-container.ar-combat-mode #safety-switch,
+        .main-container.ar-combat-mode #safety-label {
             display: block !important;
         }
 
-        /* KOMPAKT CHASSI I WEBXR (.ar-combat-mode) - EXAKT SAMMA SKALNING SOM LIVE AI */
+        /* KOMPAKT CHASSI I WEBXR (.ar-combat-mode) — skarpa tryckytor utan tung blur/skugga */
         body.ar-combat-mode .taser-device,
         .main-container.ar-combat-mode .taser-device {
-            width: min(276px, 86vw) !important;
-            padding-bottom: 8px !important;
+            width: min(268px, 80vw) !important;
+            padding: 8px 10px 8px 10px !important;
             position: relative !important;
             z-index: 1020 !important;
-            background-color: rgba(252, 190, 0, 0.78) !important;
+            background-color: rgba(252, 190, 0, 0.88) !important;
             background-image:
-                linear-gradient(to bottom, rgba(28, 30, 36, 0.88) 0%, rgba(18, 20, 24, 0.88) 42%, rgba(252, 190, 0, 0) 42%, rgba(252, 190, 0, 0) 100%),
-                radial-gradient(rgba(17, 17, 17, 0.28) 1.3px, transparent 1.3px),
-                radial-gradient(rgba(17, 17, 17, 0.28) 1.3px, transparent 1.3px) !important;
-            background-position: 0 0, 0 0, 6px 6px !important;
-            background-size: 100% 100%, 12px 12px, 12px 12px !important;
-            background-repeat: no-repeat, repeat, repeat !important;
-            border: 2px solid rgba(252, 190, 0, 0.82) !important;
-            box-shadow: 0 8px 24px rgba(0,0,0,0.55), inset 0 2px 8px rgba(255,255,255,0.16) !important;
+                linear-gradient(to bottom, rgba(24, 26, 32, 0.94) 0%, rgba(16, 18, 22, 0.94) 48%, rgba(252, 190, 0, 0) 48%, rgba(252, 190, 0, 0) 100%) !important;
+            border: 2px solid rgba(252, 190, 0, 0.9) !important;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5) !important;
             backdrop-filter: none !important;
             -webkit-backdrop-filter: none !important;
         }
 
+        body.ar-combat-mode .taser-device .sights,
+        .main-container.ar-combat-mode .taser-device .sights {
+            margin-bottom: 2px !important;
+            padding: 0 20px !important;
+        }
+
         body.ar-combat-mode .display-bezel,
         .main-container.ar-combat-mode .display-bezel {
-            margin: 4px auto 5px auto !important;
-            width: 152px !important;
-            height: 48px !important;
-            background-color: rgba(16, 18, 22, 0.88) !important;
-            border-color: rgba(0, 0, 0, 0.85) !important;
+            margin: 2px auto 4px auto !important;
+            width: 150px !important;
+            height: 44px !important;
+            background-color: #101216 !important;
+            border-color: #000000 !important;
             backdrop-filter: none !important;
             -webkit-backdrop-filter: none !important;
         }
@@ -2134,15 +2183,27 @@
         body.ar-combat-mode .display-screen,
         .main-container.ar-combat-mode .display-screen {
             width: 138px !important;
-            height: 36px !important;
-            background-color: rgba(12, 14, 18, 0.88) !important;
+            height: 34px !important;
+            background-color: #090b0f !important;
         }
 
         body.ar-combat-mode .safety-container,
         .main-container.ar-combat-mode .safety-container {
-            margin-top: 3px !important;
+            margin-top: 4px !important;
             position: relative !important;
             z-index: 1030 !important;
+        }
+
+        body.ar-combat-mode #safety-switch,
+        .main-container.ar-combat-mode #safety-switch {
+            width: 78px !important;
+            height: 36px !important;
+            margin: 0 auto !important;
+        }
+
+        body.ar-combat-mode #safety-switch.unsafe::after,
+        .main-container.ar-combat-mode #safety-switch.unsafe::after {
+            left: 44px !important;
         }
 
         body.ar-combat-mode .safety-label,
@@ -2150,14 +2211,52 @@
         body.live-ai-active .safety-label,
         .main-container.ar-combat-mode .safety-label,
         .main-container.live-ar-active .safety-label {
-            font-size: 10px !important;
+            font-size: 10.5px !important;
+            font-weight: 900 !important;
             margin-top: 2px !important;
+            padding: 2px 10px !important;
+            cursor: pointer !important;
         }
 
+        /* Tydliga, greppvänliga ARC-sidoknappar i WebXR med "ARC"-märkning */
         body.ar-combat-mode .warning-btn-wrapper,
+        .main-container.ar-combat-mode .warning-btn-wrapper {
+            top: 52px !important;
+            width: 34px !important;
+            height: 46px !important;
+            z-index: 1035 !important;
+        }
+        body.ar-combat-mode .warning-btn-wrapper.left,
+        .main-container.ar-combat-mode .warning-btn-wrapper.left {
+            left: -26px !important;
+        }
+        body.ar-combat-mode .warning-btn-wrapper.right,
+        .main-container.ar-combat-mode .warning-btn-wrapper.right {
+            right: -26px !important;
+        }
+        body.ar-combat-mode .warning-btn,
+        .main-container.ar-combat-mode .warning-btn {
+            align-items: center !important;
+            justify-content: center !important;
+            background: linear-gradient(180deg, #334155 0%, #1e293b 100%) !important;
+            border: 1.5px solid #FCBE00 !important;
+            color: #FCBE00 !important;
+            font-size: 8.5px !important;
+            font-weight: 900 !important;
+            letter-spacing: 0.4px !important;
+        }
+        body.ar-combat-mode .warning-btn::after,
+        .main-container.ar-combat-mode .warning-btn::after {
+            content: 'ARC';
+        }
+        body.ar-combat-mode .warning-btn.active-press,
+        .main-container.ar-combat-mode .warning-btn.active-press {
+            background: #FCBE00 !important;
+            color: #050505 !important;
+        }
+
         body.live-ar-active .warning-btn-wrapper,
         body.live-ai-active .warning-btn-wrapper,
-        .main-container.ar-combat-mode .warning-btn-wrapper,
         .main-container.live-ar-active .warning-btn-wrapper {
             top: 76px !important;
             height: 42px !important;
@@ -2173,104 +2272,144 @@
             color: #050505 !important;
         }
 
+        body.ar-combat-mode .mobile-status-strip,
+        .main-container.ar-combat-mode .mobile-status-strip {
+            padding: 0 2px 5px 2px !important;
+            margin-bottom: 5px !important;
+            font-size: 10px !important;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
+        }
+
         body.ar-combat-mode .sim-controls,
         .main-container.ar-combat-mode .sim-controls,
         .sim-controls.ar-combat-mode {
-            width: min(290px, 90vw) !important;
+            width: 100% !important;
             position: relative !important;
             z-index: 1010 !important;
-            background: linear-gradient(180deg, rgba(24, 27, 33, 0.9) 0%, rgba(13, 15, 19, 0.95) 100%) !important;
+            background: rgba(15, 19, 26, 0.92) !important;
             backdrop-filter: none !important;
             -webkit-backdrop-filter: none !important;
-            border: 1.5px solid rgba(252, 190, 0, 0.52) !important;
+            border: 1.5px solid rgba(252, 190, 0, 0.55) !important;
             border-bottom: none !important;
-            border-radius: 16px 16px 0 0 !important;
-            box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255,255,255,0.12) !important;
+            border-radius: 14px 14px 0 0 !important;
+            box-shadow: 0 -4px 14px rgba(0, 0, 0, 0.55) !important;
             padding: 12px 8px 8px 8px !important;
-            margin-top: -10px !important;
+            margin-top: -8px !important;
+        }
+
+        /* Tydliga, responsiva knappar i WebXR med direkt grön/aktiv statusvisning */
+        body.ar-combat-mode #btn-cassette:not(.loaded-ok),
+        body.ar-combat-mode #btn-battery:not(.loaded-ok),
+        .main-container.ar-combat-mode #btn-cassette:not(.loaded-ok),
+        .main-container.ar-combat-mode #btn-battery:not(.loaded-ok) {
+            background: #232934 !important;
+            border: 1px solid rgba(255, 255, 255, 0.16) !important;
+            color: #e2e8f0 !important;
+        }
+
+        body.ar-combat-mode #btn-cassette.loaded-ok,
+        body.ar-combat-mode #btn-battery.loaded-ok,
+        .main-container.ar-combat-mode #btn-cassette.loaded-ok,
+        .main-container.ar-combat-mode #btn-battery.loaded-ok {
+            background: #143624 !important;
+            border: 1.5px solid #2ecc71 !important;
+            color: #86efac !important;
         }
 
         body.ar-combat-mode #btn-cassette,
         body.ar-combat-mode #btn-battery,
+        body.ar-combat-mode #btn-reset,
+        body.ar-combat-mode #btn-warn,
+        body.ar-combat-mode #btn-stealth,
+        body.ar-combat-mode #btn-xr-move-target,
+        body.ar-combat-mode #btn-xr-exit,
         .main-container.ar-combat-mode #btn-cassette,
-        .main-container.ar-combat-mode #btn-battery {
-            background: linear-gradient(180deg, #323844 0%, #1e222a 100%) !important;
-            border: 1px solid #101216 !important;
-            border-top: 1px solid rgba(255,255,255,0.22) !important;
-            color: #f4f6f8 !important;
-            min-height: 33px !important;
-            padding: 5px 4px !important;
-            font-size: 9px !important;
+        .main-container.ar-combat-mode #btn-battery,
+        .main-container.ar-combat-mode #btn-reset,
+        .main-container.ar-combat-mode #btn-warn,
+        .main-container.ar-combat-mode #btn-stealth,
+        .main-container.ar-combat-mode #btn-xr-move-target,
+        .main-container.ar-combat-mode #btn-xr-exit {
+            min-height: 36px !important;
+            padding: 6px 5px !important;
+            font-size: 10.5px !important;
             font-weight: 800 !important;
+            letter-spacing: 0.2px !important;
+            gap: 5px !important;
+            box-shadow: none !important;
+        }
+
+        body.ar-combat-mode #btn-cassette::before,
+        body.ar-combat-mode #btn-battery::before {
+            content: '';
+            display: inline-block;
+            width: 6px;
+            height: 6px;
+            border-radius: 50%;
+            background: #64748b;
+            flex-shrink: 0;
+        }
+        body.ar-combat-mode #btn-cassette.loaded-ok::before,
+        body.ar-combat-mode #btn-battery.loaded-ok::before {
+            background: #2ecc71;
         }
 
         body.ar-combat-mode #btn-warn:not(.active-funk),
         .main-container.ar-combat-mode #btn-warn:not(.active-funk) {
-            background: linear-gradient(180deg, #3c3420 0%, #241f12 100%) !important;
+            background: #2d2614 !important;
             border: 1px solid rgba(252, 190, 0, 0.65) !important;
-            border-top: 1px solid rgba(252, 190, 0, 0.45) !important;
             color: #FCBE00 !important;
-            min-height: 33px !important;
-            padding: 5px 4px !important;
-            font-size: 9px !important;
-            font-weight: 800 !important;
         }
 
-        body.ar-combat-mode #btn-warn.active-funk,
-        body.ar-combat-mode #btn-reset,
-        body.ar-combat-mode #btn-xr-move-target,
-        body.ar-combat-mode #btn-xr-exit,
-        .main-container.ar-combat-mode #btn-warn.active-funk,
-        .main-container.ar-combat-mode #btn-reset,
-        .main-container.ar-combat-mode #btn-xr-move-target,
-        .main-container.ar-combat-mode #btn-xr-exit {
-            min-height: 33px !important;
-            padding: 5px 4px !important;
-            font-size: 9px !important;
-            font-weight: 800 !important;
-        }
-
-        body.ar-combat-mode #btn-voice,
-        .main-container.ar-combat-mode #btn-voice {
-            min-height: 29px !important;
-            padding: 4px 6px !important;
-            font-size: 9px !important;
-            font-weight: 800 !important;
+        body.ar-combat-mode #btn-stealth.active-stealth,
+        .main-container.ar-combat-mode #btn-stealth.active-stealth {
+            background: #2e1a47 !important;
+            border: 1.5px solid #c084fc !important;
+            color: #e9d5ff !important;
         }
 
         body.ar-combat-mode .btn-trigger,
         .main-container.ar-combat-mode .btn-trigger {
-            background: linear-gradient(180deg, rgba(229, 57, 53, 0.94) 0%, rgba(183, 28, 28, 0.94) 55%, rgba(142, 21, 21, 0.96) 100%) !important;
-            border: 1px solid #ff6b6b !important;
-            box-shadow: 0 4px 0 #420808, 0 0 18px rgba(231, 76, 60, 0.55), inset 0 1px 0 rgba(255,255,255,0.32) !important;
-            min-height: 38px !important;
-            padding: 7px 8px !important;
-            margin-top: 2px !important;
-            margin-bottom: 5px !important;
+            background: linear-gradient(180deg, #dc2626 0%, #991b1b 100%) !important;
+            border: 1.5px solid #f87171 !important;
+            box-shadow: none !important;
+            min-height: 40px !important;
+            padding: 8px 8px !important;
+            margin: 0 !important;
+            font-size: 12px !important;
+            font-weight: 900 !important;
+        }
+
+        body.ar-combat-mode #btn-scenario,
+        .main-container.ar-combat-mode #btn-scenario {
+            min-height: 40px !important;
+            padding: 8px 6px !important;
+            margin: 0 !important;
+            font-size: 10.5px !important;
+            font-weight: 800 !important;
+            box-shadow: none !important;
         }
 
         /* AR HUD TOAST FÖR SNABB FEEDBACK NÄR LOGGEN ÄR DOLD */
         #ar-hud-toast {
             display: none;
             position: fixed;
-            top: 48px;
+            top: 50px;
             left: 50%;
             transform: translateX(-50%);
             z-index: 25000;
             pointer-events: none;
-            background: rgba(10, 12, 16, 0.92);
+            background: rgba(10, 12, 16, 0.94);
             color: #f1c40f;
             border: 1.5px solid #f1c40f;
             border-radius: 8px;
             padding: 6px 12px;
             font-size: 11px;
             font-weight: 800;
-            letter-spacing: 0.5px;
+            letter-spacing: 0.4px;
             text-align: center;
-            box-shadow: 0 6px 18px rgba(0, 0, 0, 0.85);
-            backdrop-filter: blur(4px);
-            -webkit-backdrop-filter: blur(4px);
-            max-width: 88vw;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.75);
+            max-width: 90vw;
             white-space: nowrap;
         }
 
@@ -2977,8 +3116,6 @@
         body.ar-combat-mode .deck-tabs,
         body.live-ar-active .deck-tabs,
         body.live-ai-active .deck-tabs,
-        body.webxr-mode .mobile-status-strip,
-        body.ar-combat-mode .mobile-status-strip,
         body.live-ar-active .mobile-status-strip,
         body.live-ai-active .mobile-status-strip,
         body.webxr-mode #deck-panel-logg,
@@ -2993,8 +3130,6 @@
         body.live-ai-active #deck-panel-vapen {
             display: block !important;
         }
-        body.webxr-mode .primary-action-row,
-        body.ar-combat-mode .primary-action-row,
         body.live-ar-active .primary-action-row,
         body.live-ai-active .primary-action-row {
             grid-template-columns: 1fr !important;
@@ -4274,6 +4409,7 @@
         }
 
         function updateCIDTexture(c1Loaded, c2Loaded, batteryPct = 99, isSafe = true, activeCh = activeCartridge, isFunkMode = false) {
+          if (!weaponInitialized) return;
           ensureCIDCanvas();
           const ctx = cidCtx;
           const W = cidCanvas.width;
@@ -4542,6 +4678,11 @@
 
         function initTaser3DWeapon() {
           if (weaponInitialized) return;
+          const isVR = (typeof appMode !== 'undefined' && appMode === 'vr') ||
+            window.appMode === 'vr' ||
+            document.body.classList.contains('vr-active') ||
+            document.body.classList.contains('vr-headset-mode');
+          if (!isVR) return;
           const app = window.taserApp;
           if (!app || !app.scene || !app.scene.taserModel || !window.THREE) return;
           weaponInitialized = true;
@@ -4759,12 +4900,7 @@
         }
         window.resetWeaponPhase4 = resetWeaponPhase4;
 
-        window.addEventListener('DOMContentLoaded', () => {
-          setTimeout(initTaser3DWeapon, 60);
-        });
-        if (document.readyState !== 'loading') {
-          setTimeout(initTaser3DWeapon, 60);
-        }
+        // Lazy-initieras vid första VR-bilden via updateWeaponPose() så mobil/WebXR slipper onödig 3D-vapen- och CID-texturbelastning.
       })();
     </script>
 

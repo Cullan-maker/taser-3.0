@@ -95,6 +95,16 @@ export class TaserScene {
     this._rayPitchAxis = new THREE.Vector3();
     this._ndcVec = new THREE.Vector2();
 
+    // Pre-allocated zero-GC buffers for per-frame room surface & laser raycasts
+    this._roomHitSlots = [
+      { point: new THREE.Vector3(), normal: new THREE.Vector3(0, 1, 0), distance: 3.0, isRoomHit: false },
+      { point: new THREE.Vector3(), normal: new THREE.Vector3(0, 1, 0), distance: 3.0, isRoomHit: false }
+    ];
+    this._laserResultObj = { hit: false, isDummyHit: false, isRoomHit: false, distance: 3.0, spreadMeters: 0, point: null };
+    this._activeEffects = [];
+    this._fingersAtRest = true;
+    this._lastWarningArcRebuildMs = 0;
+
     this.init();
   }
 
@@ -130,12 +140,14 @@ export class TaserScene {
     this.camera.lookAt(0, 1.35, 0);
 
     this._perfProfile = 'standard';
+    const isMobileDevice = typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+    this.isMobileDevice = isMobileDevice;
     this.renderer = new THREE.WebGLRenderer({
-      antialias: !this.isSoftwareGl,
+      antialias: !this.isSoftwareGl && !isMobileDevice,
       alpha: true,
       powerPreference: 'high-performance'
     });
-    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.75));
+    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, isMobileDevice ? 1.5 : 1.75));
     this.renderer.setSize(width, height);
     this.renderer.setClearColor(0x0b0f17, 1);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -283,6 +295,26 @@ export class TaserScene {
     groinMesh.castShadow = false;
     this.taserGroup.add(groinMesh);
     this.groinHitbox = groinMesh;
+
+    // Lightweight invisible body proxies for ultra-fast WebXR laser raycasting
+    // (avoids expensive per-frame CPU vertex skinning of the 10,806-triangle GLB SkinnedMesh)
+    const torsoProxy = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.72, 0.26), createInvisibleHitboxMat());
+    torsoProxy.position.set(0, 1.18, 0.0);
+    torsoProxy.name = 'Godkand_Zon';
+    torsoProxy.userData.isHitbox = true;
+    torsoProxy.userData.isRaycastProxy = true;
+    torsoProxy.castShadow = false;
+    this.taserGroup.add(torsoProxy);
+
+    const legsProxy = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.84, 0.24), createInvisibleHitboxMat());
+    legsProxy.position.set(0, 0.42, 0.0);
+    legsProxy.name = 'Godkand_Zon';
+    legsProxy.userData.isHitbox = true;
+    legsProxy.userData.isRaycastProxy = true;
+    legsProxy.castShadow = false;
+    this.taserGroup.add(legsProxy);
+
+    this.xrRaycastProxies = [headMesh, chestMesh, groinMesh, torsoProxy, legsProxy];
   }
 
   tagThreatWeaponGroup(group) {
@@ -833,18 +865,19 @@ export class TaserScene {
       transparent: true,
       opacity: 0.92,
       side: THREE.DoubleSide,
-      depthTest: false
+      depthTest: true,
+      depthWrite: false
     });
 
     this.placementMarker = new THREE.Mesh(reticleGeo, reticleMat);
     this.placementMarker.name = 'PlacementMarker';
     this.placementMarker.userData.isPlacementMarker = true;
-    this.placementMarker.renderOrder = 999;
+    this.placementMarker.renderOrder = 20;
     this.placementMarker.position.y = 0.015;
     this.placementMarker.visible = false;
     this.reticle = this.placementMarker;
     this.xrReticle = this.placementMarker;
-    this.scene.add(this.placementMarker);
+    // Start detached from scene graph — only attached while actively placing a figure
   }
 
   ensureSinglePlacementMarker() {
@@ -873,11 +906,35 @@ export class TaserScene {
     return this.placementMarker;
   }
 
+  showPlacementMarker() {
+    const marker = this.ensureSinglePlacementMarker();
+    if (!marker || !this.scene) return null;
+    if (marker.parent !== this.scene) {
+      this.scene.add(marker);
+    }
+    marker.scale.set(1, 1, 1);
+    marker.visible = true;
+    return marker;
+  }
+
   hideAllPlacementMarkers() {
-    if (this.placementMarker) this.placementMarker.visible = false;
-    if (this.reticle) this.reticle.visible = false;
-    if (this.xrReticle) this.xrReticle.visible = false;
+    const detachAndHide = (obj) => {
+      if (!obj) return;
+      obj.visible = false;
+      if (obj.scale && typeof obj.scale.set === 'function') {
+        obj.scale.set(0, 0, 0);
+      }
+      if (obj.parent) {
+        obj.parent.remove(obj);
+      } else if (this.scene && obj !== this.scene) {
+        this.scene.remove(obj);
+      }
+    };
+    detachAndHide(this.placementMarker);
+    if (this.reticle && this.reticle !== this.placementMarker) detachAndHide(this.reticle);
+    if (this.xrReticle && this.xrReticle !== this.placementMarker) detachAndHide(this.xrReticle);
     if (!this.scene) return;
+    const stale = [];
     this.scene.traverse((obj) => {
       if (
         obj.name === 'PlacementMarker' ||
@@ -886,9 +943,12 @@ export class TaserScene {
         obj.userData?.isPlacementMarker ||
         (obj.isMesh && obj.geometry && obj.geometry.type === 'RingGeometry')
       ) {
-        obj.visible = false;
+        stale.push(obj);
       }
     });
+    for (let i = 0; i < stale.length; i++) {
+      detachAndHide(stale[i]);
+    }
   }
 
   setPlacementFromScreen(x, y) {
@@ -946,6 +1006,7 @@ export class TaserScene {
           if (child.isMesh) {
             child.castShadow = true;
             child.receiveShadow = true;
+            child.frustumCulled = false;
 
             if (meshCount > 1) {
               // CASE A: Model with separate sub-meshes for limbs/head/torso/pelvis
@@ -1535,18 +1596,25 @@ export class TaserScene {
 
     // När inget attackläge är aktivt låter vi Idle/Walk-animationerna styra armarna helt utan att skriva över dem med A-pose
     if (this.armOverrideWeight < 0.001) {
-      if (this.cachedBones.fingers && this.cachedBones.fingers.length > 0) {
+      if (!this._fingersAtRest && this.cachedBones.fingers && this.cachedBones.fingers.length > 0) {
         const restSpeed = Math.min(1.0, 6.0 * delta);
+        let maxDiff = 0;
         for (let i = 0; i < this.cachedBones.fingers.length; i++) {
           const f = this.cachedBones.fingers[i];
           if (f.userData.restQuaternion) {
             f.quaternion.slerp(f.userData.restQuaternion, restSpeed);
+            const dot = Math.abs(f.quaternion.dot(f.userData.restQuaternion));
+            if (1 - dot > maxDiff) maxDiff = 1 - dot;
           }
+        }
+        if (maxDiff < 0.0002) {
+          this._fingersAtRest = true;
         }
       }
       return;
     }
 
+    this._fingersAtRest = false;
     const weapon = (scenarioState.threatWeapon || this.activeThreatWeapon || 'KNIFE').toUpperCase();
     const tSec = (typeof performance !== 'undefined' ? performance.now() : Date.now()) * 0.001;
     const microBreath = Math.sin(tSec * 3.2) * 0.035;
@@ -1668,18 +1736,26 @@ export class TaserScene {
         this.dummyBody.rotation.z = 0;
       }
     }
-    if (this.contactShadow && this.taserGroup) {
+    if (this.contactShadow && this.taserGroup && this.trainingRangeGroup && this.trainingRangeGroup.visible) {
       const yaw = this.taserGroup.rotation.y || 0;
       const fallFrac = Math.min(1.0, Math.abs(this.taserGroup.rotation.x || 0) / (Math.PI / 2));
       const lieCenterShift = fallFrac * 0.85;
       this.contactShadow.position.x = this.taserGroup.position.x - Math.sin(yaw) * lieCenterShift;
       this.contactShadow.position.z = this.taserGroup.position.z - Math.cos(yaw) * lieCenterShift;
-      this.contactShadow.position.y = 0.006;
+      this.contactShadow.position.y = (Number.isFinite(this.taserGroup.position.y) ? this.taserGroup.position.y : 0) + 0.006;
       this.contactShadow.rotation.set(-Math.PI / 2, 0, yaw);
       this.contactShadow.scale.set(1.0, 1.0 + fallFrac * 1.15, 1.0);
       this.contactShadow.visible = !!this.taserGroup.visible;
     }
-    if (this.aiPose) {
+    if (this._activeEffects && this._activeEffects.length > 0) {
+      for (let i = this._activeEffects.length - 1; i >= 0; i--) {
+        const alive = this._activeEffects[i](delta);
+        if (!alive) {
+          this._activeEffects.splice(i, 1);
+        }
+      }
+    }
+    if (this.aiPose && this.aiPose.isActive) {
       this.aiPose.update(delta);
     }
   }
@@ -1695,12 +1771,12 @@ export class TaserScene {
     this.scene.add(flashLight);
 
     const colors = isHit ? [0xffffff, 0x70d6ff, 0x00f0ff, 0xffea00] : [0xffaa00, 0xff5500, 0xdddddd];
-    const particleCount = isHit ? 16 : 8;
+    const particleCount = isHit ? 14 : 7;
     const sparkGeo = new THREE.SphereGeometry(0.004, 4, 4);
+    const sparkMaterials = colors.map((c) => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 1.0 }));
 
     for (let i = 0; i < particleCount; i++) {
-      const color = colors[Math.floor(Math.random() * colors.length)];
-      const sparkMat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 1.0 });
+      const sparkMat = sparkMaterials[i % sparkMaterials.length];
       const spark = new THREE.Mesh(sparkGeo, sparkMat);
       spark.position.copy(point);
       spark.userData.velocity = new THREE.Vector3(
@@ -1711,30 +1787,38 @@ export class TaserScene {
       sparkGroup.add(spark);
     }
 
-    let lifetime = 0;
-    const sparkInt = setInterval(() => {
-      lifetime++;
-      sparkGroup.children.forEach((spark) => {
-        spark.position.add(spark.userData.velocity);
-        spark.userData.velocity.y -= 0.006;
-        spark.scale.multiplyScalar(0.92);
-        if (spark.material) spark.material.opacity = Math.max(0, 1.0 - (lifetime / 18));
-      });
-
+    let elapsed = 0;
+    const maxDuration = 0.40;
+    this._activeEffects.push((dt) => {
+      const stepScale = Math.min(2.0, (dt || 0.016) / 0.02);
+      elapsed += (dt || 0.016);
+      const children = sparkGroup.children;
+      for (let i = 0; i < children.length; i++) {
+        const spark = children[i];
+        const vel = spark.userData.velocity;
+        spark.position.addScaledVector(vel, stepScale);
+        vel.y -= 0.006 * stepScale;
+        spark.scale.multiplyScalar(Math.pow(0.92, stepScale));
+      }
+      const nextOpacity = Math.max(0, 1.0 - (elapsed / 0.36));
+      for (let m = 0; m < sparkMaterials.length; m++) {
+        sparkMaterials[m].opacity = nextOpacity;
+      }
       if (flashLight.intensity > 0) {
-        flashLight.intensity = Math.max(0, flashLight.intensity - 0.35);
+        flashLight.intensity = Math.max(0, flashLight.intensity - 0.35 * stepScale);
       }
 
-      if (lifetime > 20) {
-        clearInterval(sparkInt);
+      if (elapsed >= maxDuration) {
         this.scene.remove(sparkGroup);
         this.scene.remove(flashLight);
-        sparkGroup.traverse((c) => {
-          if (c.geometry) c.geometry.dispose();
-          if (c.material) c.material.dispose();
-        });
+        sparkGeo.dispose();
+        for (let m = 0; m < sparkMaterials.length; m++) {
+          sparkMaterials[m].dispose();
+        }
+        return false;
       }
-    }, 20);
+      return true;
+    });
   }
 
   spawnElectricArc(p1, p2, bothHitTarget = true) {
@@ -1756,41 +1840,41 @@ export class TaserScene {
     const arcLine = new THREE.Line(arcGeo, arcMat);
     this.scene.add(arcLine);
 
-    // Subtle tactile haptic confirmation
     if (typeof navigator !== 'undefined' && navigator.vibrate) {
       try { navigator.vibrate([35, 25, 45]); } catch (_) {}
     }
 
-    let tick = 0;
-    const maxTicks = 12; // ~240ms duration
-    const arcInt = setInterval(() => {
-      tick++;
+    const a = p1.clone();
+    const b = p2.clone();
+    let elapsed = 0;
+    const maxDuration = 0.24;
+    this._activeEffects.push((dt) => {
+      elapsed += (dt || 0.016);
       const posArr = arcGeo.attributes.position.array;
       for (let i = 0; i <= segments; i++) {
         const t = i / segments;
-        const x = p1.x + (p2.x - p1.x) * t + (i > 0 && i < segments ? (Math.random() - 0.5) * 0.045 : 0);
-        const y = p1.y + (p2.y - p1.y) * t + (i > 0 && i < segments ? (Math.random() - 0.5) * 0.045 : 0);
-        const z = p1.z + (p2.z - p1.z) * t + (i > 0 && i < segments ? (Math.random() - 0.5) * 0.045 : 0);
-        posArr[i * 3] = x;
-        posArr[i * 3 + 1] = y;
-        posArr[i * 3 + 2] = z;
+        posArr[i * 3] = a.x + (b.x - a.x) * t + (i > 0 && i < segments ? (Math.random() - 0.5) * 0.045 : 0);
+        posArr[i * 3 + 1] = a.y + (b.y - a.y) * t + (i > 0 && i < segments ? (Math.random() - 0.5) * 0.045 : 0);
+        posArr[i * 3 + 2] = a.z + (b.z - a.z) * t + (i > 0 && i < segments ? (Math.random() - 0.5) * 0.045 : 0);
       }
       arcGeo.attributes.position.needsUpdate = true;
       arcMat.opacity = Math.random() * 0.5 + 0.5;
 
-      if (tick >= maxTicks) {
-        clearInterval(arcInt);
+      if (elapsed >= maxDuration) {
         this.scene.remove(arcLine);
         arcGeo.dispose();
         arcMat.dispose();
+        return false;
       }
-    }, 20);
+      return true;
+    });
   }
 
-  isValidRaycastHit(hit) {
+  isValidRaycastHit(hit, allowRaycastProxy = false) {
     const obj = hit && hit.object;
     if (!obj || !obj.visible) return false;
     if (obj.userData && (obj.userData.isWire || obj.userData.isDart)) return false;
+    if (!allowRaycastProxy && obj.userData && obj.userData.isRaycastProxy) return false;
     const name = obj.name || '';
     return name !== 'PlacementMarker' &&
       !name.includes('Helper') &&
@@ -1871,10 +1955,10 @@ export class TaserScene {
     return { origin, dir1, dir2, muzzle: null };
   }
 
-  resolveRoomSurfaceHit(origin, dir, fallbackDistance = 3.0) {
-    const envHit = (this.renderer && this.renderer.xr && this.renderer.xr.isPresenting && this.xrManager)
-      ? this.xrManager.latestEnvHit
-      : null;
+  resolveRoomSurfaceHit(origin, dir, fallbackDistance = 3.0, slotIndex = 0) {
+    const out = this._roomHitSlots[slotIndex & 1];
+    const isXR = !!(this.renderer && this.renderer.xr && this.renderer.xr.isPresenting);
+    const envHit = (isXR && this.xrManager) ? this.xrManager.latestEnvHit : null;
 
     // 1. WebXR Hit-Test verklig rumsyta (vägg, golv, bord, möbel)
     if (envHit && envHit.point && envHit.normal) {
@@ -1883,28 +1967,27 @@ export class TaserScene {
         const t = this._wireTemp.subVectors(envHit.point, origin).dot(envHit.normal) / denom;
         const maxRange = Math.max(10.0, (envHit.distance || 3.0) * 2.4 + 1.5);
         if (t >= 0.35 && t <= maxRange) {
-          return {
-            point: origin.clone().addScaledVector(dir, t),
-            normal: envHit.normal.clone(),
-            distance: t,
-            isRoomHit: true
-          };
+          out.point.copy(origin).addScaledVector(dir, t);
+          out.normal.copy(envHit.normal);
+          out.distance = t;
+          out.isRoomHit = true;
+          return out;
         }
       }
     }
 
-    // 2. Golvplan (placementGround) inom rimligt avstånd
-    if (this.placementGround) {
-      this.raycaster.set(origin, dir);
-      const groundHits = this.raycaster.intersectObject(this.placementGround, true);
-      const validGround = groundHits.find((h) => this.isValidRaycastHit(h));
-      if (validGround && validGround.distance >= 0.35 && validGround.distance <= 9.5) {
-        return {
-          point: validGround.point.clone(),
-          normal: new THREE.Vector3(0, 1, 0),
-          distance: validGround.distance,
-          isRoomHit: true
-        };
+    // 2. Golvplan (analytisk plan-skärning mot y = floorY utan tung mesh-raycast i WebXR)
+    const floorY = (isXR && this.taserGroup && Number.isFinite(this.taserGroup.position.y))
+      ? this.taserGroup.position.y
+      : 0;
+    if (dir.y < -0.05) {
+      const tFloor = (floorY - origin.y) / dir.y;
+      if (Number.isFinite(tFloor) && tFloor >= 0.35 && tFloor <= 9.5) {
+        out.point.copy(origin).addScaledVector(dir, tFloor);
+        out.normal.set(0, 1, 0);
+        out.distance = tFloor;
+        out.isRoomHit = true;
+        return out;
       }
     }
 
@@ -1913,12 +1996,11 @@ export class TaserScene {
       ? envHit.distance
       : null;
     const projDist = Math.max(1.2, Math.min(8.5, envDist || Number(fallbackDistance) || 3.5));
-    return {
-      point: origin.clone().addScaledVector(dir, projDist),
-      normal: dir.clone().negate(),
-      distance: projDist,
-      isRoomHit: false
-    };
+    out.point.copy(origin).addScaledVector(dir, projDist);
+    out.normal.copy(dir).negate();
+    out.distance = projDist;
+    out.isRoomHit = false;
+    return out;
   }
 
   getWireMuzzleOrigin(wire, activeCamera, muzzle, tiltDeg, targetVec) {
@@ -2171,8 +2253,8 @@ export class TaserScene {
       endPoint1 = hit1.point.clone();
     } else {
       hitWall1 = true;
-      const roomHit1 = this.resolveRoomSurfaceHit(muzzlePos, dir1, distance);
-      endPoint1 = roomHit1.point;
+      const roomHit1 = this.resolveRoomSurfaceHit(muzzlePos, dir1, distance, 0);
+      endPoint1 = roomHit1.point.clone();
     }
 
     // Raycast 2: Undre (röd) laserstråle mot 3D-dummy
@@ -2189,8 +2271,8 @@ export class TaserScene {
       endPoint2 = hit2.point.clone();
     } else {
       hitWall2 = true;
-      const roomHit2 = this.resolveRoomSurfaceHit(muzzlePos, dir2, distance);
-      endPoint2 = roomHit2.point;
+      const roomHit2 = this.resolveRoomSurfaceHit(muzzlePos, dir2, distance, 1);
+      endPoint2 = roomHit2.point.clone();
     }
 
     // Fäst pil 1: på 3D-dummyn (följer med i rörelse/fall) eller direkt i världsrummet (vägg/golv)
@@ -2474,6 +2556,17 @@ export class TaserScene {
     if (this.dirLight) {
       this.dirLight.castShadow = enableShadows;
     }
+    if (this.placementGround) {
+      this.placementGround.visible = !isLightProfile;
+    }
+    // Skip expensive PMREM cubemap IBL shader lookup on matte dummy in mobile WebXR AR
+    if (this.scene && this._envRenderTarget) {
+      this.scene.environment = nextProfile === 'ar' ? null : this._envRenderTarget.texture;
+    }
+    if (isLightProfile) {
+      if (this.floorGrid) this.floorGrid.visible = false;
+      if (this.trainingRangeGroup) this.trainingRangeGroup.visible = false;
+    }
   }
 
   clearWiresAndDarts() {
@@ -2648,13 +2741,16 @@ export class TaserScene {
       this.taserGroup.visible = isVisible;
       this.taserGroup.traverse((child) => {
         if (child.isMesh) {
-          // Keep Raycasting hitboxes 100% invisible to the user at all times
-          if (child.userData && child.userData.isHitbox) {
-            if (child.material) {
-              child.material.transparent = true;
-              child.material.opacity = 0.0;
-              child.material.colorWrite = false;
-              child.material.depthWrite = false;
+          // Keep Raycasting hitboxes & XR proxies 100% invisible to the user at all times
+          if (child.userData && (child.userData.isHitbox || child.userData.isRaycastProxy)) {
+            const mats = Array.isArray(child.material) ? child.material : [child.material];
+            for (let i = 0; i < mats.length; i++) {
+              const m = mats[i];
+              if (!m) continue;
+              m.transparent = true;
+              m.opacity = 0.0;
+              m.colorWrite = false;
+              m.depthWrite = false;
             }
             return;
           }
@@ -2671,10 +2767,6 @@ export class TaserScene {
             return;
           }
           child.visible = isVisible;
-          if (child.material) {
-            child.material.colorWrite = true;
-            child.material.opacity = 1.0;
-          }
         }
       });
       this.updateWeaponVisibility(false);
@@ -2885,6 +2977,13 @@ export class TaserScene {
 
     if (!this.warningArcActive) return;
 
+    // Throttle jagged spline TubeGeometry rebuilds to ~25 Hz (authentic 22 PPS strobe & 65% less GC/GPU upload)
+    const nowArcMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (nowArcMs - this._lastWarningArcRebuildMs < 40) {
+      return;
+    }
+    this._lastWarningArcRebuildMs = nowArcMs;
+
     // Local electrode coordinates on the Taser 7 muzzle
     const xL = -0.045;
     const yL = -0.038;
@@ -3012,16 +3111,26 @@ export class TaserScene {
     if (!shouldShow || isPlacingNow || !(activeCartridge > 0) || !this.laserDotTop || !this.laserDotBottom) {
       if (this.laserDotTop) this.laserDotTop.visible = false;
       if (this.laserDotBottom) this.laserDotBottom.visible = false;
+      this._xrLastLaserResult = null;
       return null;
     }
 
     if (isVRMode && (!handDetected || !weaponGroupVisible)) {
       this.laserDotTop.visible = false;
       this.laserDotBottom.visible = false;
+      this._xrLastLaserResult = null;
       return null;
     }
 
-    const isLiveAIHitboxActive = !this.renderer.xr.isPresenting &&
+    const isXRPresenting = !!(this.renderer && this.renderer.xr && this.renderer.xr.isPresenting);
+    if (isXRPresenting) {
+      this._xrLaserFrameCounter = ((this._xrLaserFrameCounter || 0) + 1) & 1;
+      if (this._xrLaserFrameCounter === 1 && this._xrLastLaserResult) {
+        return this._xrLastLaserResult;
+      }
+    }
+
+    const isLiveAIHitboxActive = !isXRPresenting &&
       !this.show3DModel &&
       this.aiPose &&
       (typeof this.aiPose.isLiveARModeActive === 'function' ? this.aiPose.isLiveARModeActive() : this.aiPose.isActive) &&
@@ -3043,18 +3152,44 @@ export class TaserScene {
       fallbackDistance
     });
 
-    // Raycast 1: Övre laserpunkt (grön #00ff00) mot 3D-dummy
-    let topHit = null;
-    if (activeTargetGroup) {
+    // Broad-phase bounding sphere check so off-target rays skip expensive CPU SkinnedMesh intersection
+    let canIntersectTargetTop = !!activeTargetGroup;
+    let canIntersectTargetBottom = !!activeTargetGroup;
+    if (activeTargetGroup && activeTargetGroup === this.taserGroup) {
+      if (!this._xrBroadSphere) {
+        this._xrBroadSphere = new THREE.Sphere(new THREE.Vector3(), 1.35);
+      }
+      const tp = this.taserGroup.position;
+      this._xrBroadSphere.center.set(tp.x, tp.y + 0.95, tp.z);
       this.raycaster.set(origin, dirTop);
-      topHit = this.raycaster.intersectObject(activeTargetGroup, true).find((h) => this.isValidRaycastHit(h)) || null;
+      canIntersectTargetTop = this.raycaster.ray.intersectsSphere(this._xrBroadSphere);
+      this.raycaster.set(origin, dirBottom);
+      canIntersectTargetBottom = this.raycaster.ray.intersectsSphere(this._xrBroadSphere);
     }
 
-    // Raycast 2: Undre laserpunkt (röd #ff0000) mot 3D-dummy
+    const useFastXRProxies = isXRPresenting &&
+      activeTargetGroup === this.taserGroup &&
+      Array.isArray(this.xrRaycastProxies) &&
+      this.xrRaycastProxies.length > 0;
+
+    // Raycast 1: Övre laserpunkt (grön #00ff00) mot 3D-dummy (eller snabba proxy-hitboxes i WebXR)
+    let topHit = null;
+    if (canIntersectTargetTop) {
+      this.raycaster.set(origin, dirTop);
+      const hits1 = useFastXRProxies
+        ? this.raycaster.intersectObjects(this.xrRaycastProxies, false)
+        : this.raycaster.intersectObject(activeTargetGroup, true);
+      topHit = hits1.find((h) => this.isValidRaycastHit(h, useFastXRProxies)) || null;
+    }
+
+    // Raycast 2: Undre laserpunkt (röd #ff0000) mot 3D-dummy (eller snabba proxy-hitboxes i WebXR)
     let bottomHit = null;
-    if (activeTargetGroup) {
+    if (canIntersectTargetBottom) {
       this.raycaster.set(origin, dirBottom);
-      bottomHit = this.raycaster.intersectObject(activeTargetGroup, true).find((h) => this.isValidRaycastHit(h)) || null;
+      const hits2 = useFastXRProxies
+        ? this.raycaster.intersectObjects(this.xrRaycastProxies, false)
+        : this.raycaster.intersectObject(activeTargetGroup, true);
+      bottomHit = hits2.find((h) => this.isValidRaycastHit(h, useFastXRProxies)) || null;
     }
 
     // Både kassett 1 och kassett 2 använder grön (#00ff00) övre punkt och röd (#ff0000) undre punkt
@@ -3074,7 +3209,7 @@ export class TaserScene {
         : this._wireTemp.set(0, 0, 1);
       this.laserDotTop.position.copy(topHit.point).addScaledVector(hitNormal, 0.005);
     } else {
-      topRoomHit = this.resolveRoomSurfaceHit(origin, dirTop, fallbackDistance);
+      topRoomHit = this.resolveRoomSurfaceHit(origin, dirTop, fallbackDistance, 0);
       dist = topRoomHit.distance;
       topPoint = topRoomHit.point;
       this.laserDotTop.position.copy(topRoomHit.point).addScaledVector(topRoomHit.normal, 0.005);
@@ -3094,7 +3229,7 @@ export class TaserScene {
         : this._wireTemp.set(0, 0, 1);
       this.laserDotBottom.position.copy(bottomHit.point).addScaledVector(hitNormalB, 0.005);
     } else {
-      bottomRoomHit = this.resolveRoomSurfaceHit(origin, dirBottom, dist);
+      bottomRoomHit = this.resolveRoomSurfaceHit(origin, dirBottom, dist, 1);
       distBottom = bottomRoomHit.distance;
       bottomPoint = bottomRoomHit.point;
       this.laserDotBottom.position.copy(bottomRoomHit.point).addScaledVector(bottomRoomHit.normal, 0.005);
@@ -3105,11 +3240,24 @@ export class TaserScene {
 
     const isDummyHit = !!topHit;
     const isRoomHit = !topHit && !!(topRoomHit && topRoomHit.isRoomHit);
+    const res = this._laserResultObj;
     if (isDummyHit || isRoomHit) {
       const spreadMeters = (topPoint && bottomPoint) ? topPoint.distanceTo(bottomPoint) : dist * Math.tan(spreadRad);
-      return { hit: true, isDummyHit, isRoomHit, distance: dist, spreadMeters, point: topPoint };
+      res.hit = true;
+      res.isDummyHit = isDummyHit;
+      res.isRoomHit = isRoomHit;
+      res.distance = dist;
+      res.spreadMeters = spreadMeters;
+      res.point = topPoint;
+      if (isXRPresenting) this._xrLastLaserResult = res;
+      return res;
     }
-    return { hit: false };
+    res.hit = false;
+    res.isDummyHit = false;
+    res.isRoomHit = false;
+    res.point = null;
+    if (isXRPresenting) this._xrLastLaserResult = res;
+    return res;
   }
 
   setupTrainingRange() {
@@ -3608,6 +3756,7 @@ export class TaserScene {
 
   onResize() {
     if (!this.container || !this.renderer || !this.camera) return;
+    if (this.renderer.xr && this.renderer.xr.isPresenting) return;
     const width = this.container.clientWidth || (this.container.parentElement ? this.container.parentElement.clientWidth : 0);
     const height = this.container.clientHeight || (this.container.parentElement ? this.container.parentElement.clientHeight : 0);
     if (width <= 0 || height <= 0) return;

@@ -64,7 +64,7 @@ export class TaserAIPose {
 
     this.initHitboxMeshes();
     this.initSkeletonLines();
-    this.initPoseModel();
+    // Lazy-init MediaPipe BlazePose WASM only when Live AI is actually activated (via ensureReady)
   }
 
   initHitboxMeshes() {

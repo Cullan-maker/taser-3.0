@@ -66,6 +66,17 @@ export class TaserXR {
     this._envHitPos = new THREE.Vector3();
     this._envHitNormal = new THREE.Vector3();
     this._envHitQuat = new THREE.Quaternion();
+    this._latestEnvHitObj = {
+      point: this._envHitPos,
+      normal: this._envHitNormal,
+      distance: 3.0,
+      timestamp: 0
+    };
+    this._lastEnvHitQueryMs = 0;
+    this._markersHiddenInXR = false;
+    this.lastCameraPos = new THREE.Vector3(0, 1.4, 0);
+    this.lastCameraQuat = new THREE.Quaternion();
+    this.hasValidCameraPose = false;
 
     // Pre-cache WebXR immersive-ar support asynchronously to avoid blocking gesture turn
     this.xrSupported = null;
@@ -256,6 +267,8 @@ export class TaserXR {
       this._reticleInitialized = false;
       this._boundRefSpace = null;
       this.latestEnvHit = null;
+      this._markersHiddenInXR = false;
+      this.hasValidCameraPose = false;
 
       // Ensure Three.js WebGL context is transparent and clearColor is 0x000000 with alpha 0
       if (this.taserScene) {
@@ -270,6 +283,8 @@ export class TaserXR {
       }
 
       renderer.xr.enabled = true;
+      // Keep native 1.0 framebuffer scale factor: non-1.0 scaling on Chrome Android ARCore
+      // XRProjectionLayer + dom-overlay can crash the GPU compositor when revealing complex meshes.
       let boundRefSpace = null;
       let bindErr = null;
       for (const refType of ['local-floor', 'local', 'viewer']) {
@@ -349,6 +364,8 @@ export class TaserXR {
     this.latestEnvHit = null;
     this.isPlacing = false;
     this.placeMode = false;
+    this._markersHiddenInXR = false;
+    this.hasValidCameraPose = false;
 
     if (this.taserScene) {
       if (typeof this.taserScene.hideAllPlacementMarkers === 'function') {
@@ -381,164 +398,207 @@ export class TaserXR {
     this._endingSession = false;
   }
 
+  cancelHitTestSource() {
+    if (this.xrHitTestSource && typeof this.xrHitTestSource.cancel === 'function') {
+      try { this.xrHitTestSource.cancel(); } catch (_) {}
+    }
+    this.xrHitTestSource = null;
+    this.hitTestSourceRequested = false;
+    this.hasHitTestPose = false;
+    this.latestEnvHit = null;
+  }
+
   handleXRFrame(timestamp, frame, activeCamera) {
     if (!this.xrSession || !frame) return;
 
-    let referenceSpace = null;
-    try {
-      referenceSpace = this.taserScene?.renderer?.xr?.getReferenceSpace() || null;
-    } catch (_) {
-      referenceSpace = null;
-    }
-
-    // Begär WebXR hit-test source en gång per session (med aktiv sessionskontroll)
-    if (!this.hitTestSourceRequested) {
-      this.hitTestSourceRequested = true;
-      this.hasHitTestPose = false;
-      const activeSession = this.xrSession;
-      if (typeof activeSession.requestReferenceSpace === 'function' && typeof activeSession.requestHitTestSource === 'function') {
-        activeSession.requestReferenceSpace('viewer')
-          .then((viewerSpace) => {
-            if (this.xrSession !== activeSession) return null;
-            return activeSession.requestHitTestSource({ space: viewerSpace });
-          })
-          .then((source) => {
-            if (source && this.xrSession === activeSession) {
-              this.xrHitTestSource = source;
-            } else if (source && typeof source.cancel === 'function') {
-              try { source.cancel(); } catch (_) {}
-            }
-          })
-          .catch((err) => {
-            console.warn('[WEBXR HIT-TEST] Hit-test ej tillgänglig (använder manuell placering):', err?.message || err);
-            this.xrHitTestSource = null;
-            this.hasHitTestPose = false;
-          });
+    if (
+      activeCamera &&
+      activeCamera.position &&
+      Number.isFinite(activeCamera.position.x) &&
+      Number.isFinite(activeCamera.position.y) &&
+      Number.isFinite(activeCamera.position.z)
+    ) {
+      this.lastCameraPos.copy(activeCamera.position);
+      if (
+        activeCamera.quaternion &&
+        Number.isFinite(activeCamera.quaternion.x) &&
+        Number.isFinite(activeCamera.quaternion.y) &&
+        Number.isFinite(activeCamera.quaternion.z) &&
+        Number.isFinite(activeCamera.quaternion.w)
+      ) {
+        this.lastCameraQuat.copy(activeCamera.quaternion);
       }
+      this.hasValidCameraPose = true;
     }
 
-    let hitPose = null;
-    if (this.xrHitTestSource && referenceSpace) {
-      try {
-        const hitTestResults = frame.getHitTestResults(this.xrHitTestSource);
-        if (hitTestResults && hitTestResults.length > 0) {
-          hitPose = hitTestResults[0].getPose(referenceSpace);
-          if (hitPose) {
-            this.hasHitTestPose = true;
-          this._envHitPos.set(
-            hitPose.transform.position.x,
-            hitPose.transform.position.y,
-            hitPose.transform.position.z
-          );
-          this._envHitQuat.set(
-            hitPose.transform.orientation.x,
-            hitPose.transform.orientation.y,
-            hitPose.transform.orientation.z,
-            hitPose.transform.orientation.w
-          );
-          this._envHitNormal.set(0, 1, 0).applyQuaternion(this._envHitQuat).normalize();
-          const hitDist = activeCamera ? activeCamera.position.distanceTo(this._envHitPos) : 3.0;
-          this.latestEnvHit = {
-            point: this._envHitPos,
-            normal: this._envHitNormal,
-            distance: hitDist,
-            timestamp: typeof performance !== 'undefined' ? performance.now() : Date.now()
-          };
-          }
-        } else if (this.latestEnvHit) {
-          const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
-          if (nowMs - this.latestEnvHit.timestamp > 350) {
-            this.latestEnvHit = null;
-          }
-        }
-      } catch (_) {
-        this.xrHitTestSource = null;
-        this.hasHitTestPose = false;
-      }
-    }
-
-    // Placement reticle visas ENDAST när användaren aktivt placerar/flyttar figuren (isPlacing === true)
+    const isActivelyPlacing = !!(this.isPlacing && this.placeMode);
     const xrReticle = this.taserScene && (this.taserScene.xrReticle || this.taserScene.placementMarker);
-    if (this.isPlacing && this.placeMode && xrReticle) {
-      let hasTarget = false;
 
-      if (hitPose) {
-        const hitX = hitPose.transform.position.x;
-        const hitY = hitPose.transform.position.y;
-        const hitZ = hitPose.transform.position.z;
-        this.lastKnownFloorY = hitY;
-        this._xrReticleTarget.set(hitX, hitY + 0.01, hitZ);
-        hasTarget = true;
-      } else if (activeCamera) {
-        // 100% följsam golvprojektion även när hit-test tappar ytan (t.ex. mörka mattor/golv)
-        const floorY = (typeof this.lastKnownFloorY === 'number' && Number.isFinite(this.lastKnownFloorY))
-          ? this.lastKnownFloorY
-          : ((this._boundRefSpace === 'local-floor' && activeCamera.position.y > 0.6) ? 0 : (activeCamera.position.y - 1.4));
-
-        activeCamera.getWorldDirection(this._xrAimDir);
-        const horizX = this._xrAimDir.x;
-        const horizZ = this._xrAimDir.z;
-        const horizNorm = Math.hypot(horizX, horizZ);
-        const dirX = horizNorm > 0.001 ? (horizX / horizNorm) : 0;
-        const dirZ = horizNorm > 0.001 ? (horizZ / horizNorm) : -1;
-
-        let horizDist = 3.0;
-        if (this._xrAimDir.y < -0.05) {
-          const t = (floorY - activeCamera.position.y) / this._xrAimDir.y;
-          if (Number.isFinite(t) && t > 0) {
-            horizDist = Math.hypot(this._xrAimDir.x * t, this._xrAimDir.z * t);
-          }
-        }
-        horizDist = Math.max(1.0, Math.min(6.0, horizDist));
-
-        this._xrReticleTarget.set(
-          activeCamera.position.x + dirX * horizDist,
-          floorY + 0.01,
-          activeCamera.position.z + dirZ * horizDist
-        );
-        hasTarget = true;
+    if (isActivelyPlacing) {
+      let referenceSpace = null;
+      try {
+        referenceSpace = this.taserScene?.renderer?.xr?.getReferenceSpace() || null;
+      } catch (_) {
+        referenceSpace = null;
       }
 
-      if (hasTarget) {
-        xrReticle.visible = true;
-        if (!this._reticleInitialized) {
-          xrReticle.position.copy(this._xrReticleTarget);
-          this._reticleInitialized = true;
-        } else {
-          xrReticle.position.lerp(this._xrReticleTarget, 0.35);
+      // Begär WebXR hit-test source ENDAST medan användaren aktivt placerar/flyttar figuren
+      if (!this.hitTestSourceRequested) {
+        this.hitTestSourceRequested = true;
+        this.hasHitTestPose = false;
+        const activeSession = this.xrSession;
+        if (typeof activeSession.requestReferenceSpace === 'function' && typeof activeSession.requestHitTestSource === 'function') {
+          activeSession.requestReferenceSpace('viewer')
+            .then((viewerSpace) => {
+              if (this.xrSession !== activeSession || !this.isPlacing || !this.placeMode) return null;
+              return activeSession.requestHitTestSource({ space: viewerSpace });
+            })
+            .then((source) => {
+              if (source && this.xrSession === activeSession && this.isPlacing && this.placeMode) {
+                this.xrHitTestSource = source;
+              } else if (source && typeof source.cancel === 'function') {
+                try { source.cancel(); } catch (_) {}
+              }
+            })
+            .catch((err) => {
+              console.warn('[WEBXR HIT-TEST] Hit-test ej tillgänglig (använder manuell placering):', err?.message || err);
+              this.xrHitTestSource = null;
+              this.hasHitTestPose = false;
+            });
         }
-        xrReticle.rotation.set(0, 0, 0);
-        xrReticle.quaternion.identity();
-        xrReticle.updateMatrix();
-        xrReticle.updateMatrixWorld(true);
+      }
+
+      const nowMsFrame = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      let hitPose = null;
+      if (this.xrHitTestSource && referenceSpace && (nowMsFrame - this._lastEnvHitQueryMs >= 32)) {
+        this._lastEnvHitQueryMs = nowMsFrame;
+        try {
+          const hitTestResults = frame.getHitTestResults(this.xrHitTestSource);
+          if (hitTestResults && hitTestResults.length > 0) {
+            hitPose = hitTestResults[0].getPose(referenceSpace);
+            if (hitPose) {
+              this.hasHitTestPose = true;
+              this._envHitPos.set(
+                hitPose.transform.position.x,
+                hitPose.transform.position.y,
+                hitPose.transform.position.z
+              );
+              this._envHitQuat.set(
+                hitPose.transform.orientation.x,
+                hitPose.transform.orientation.y,
+                hitPose.transform.orientation.z,
+                hitPose.transform.orientation.w
+              );
+              this._envHitNormal.set(0, 1, 0).applyQuaternion(this._envHitQuat).normalize();
+              const hitDist = activeCamera ? activeCamera.position.distanceTo(this._envHitPos) : 3.0;
+              this._latestEnvHitObj.distance = hitDist;
+              this._latestEnvHitObj.timestamp = nowMsFrame;
+              this.latestEnvHit = this._latestEnvHitObj;
+            }
+          }
+        } catch (_) {
+          this.xrHitTestSource = null;
+          this.hasHitTestPose = false;
+        }
+      }
+
+      if (xrReticle) {
+        this._markersHiddenInXR = false;
+        let hasTarget = false;
+
+        if (hitPose) {
+          const hitX = hitPose.transform.position.x;
+          const hitY = hitPose.transform.position.y;
+          const hitZ = hitPose.transform.position.z;
+          this.lastKnownFloorY = hitY;
+          this._xrReticleTarget.set(hitX, hitY + 0.01, hitZ);
+          hasTarget = true;
+        } else if (this.hasHitTestPose && this.latestEnvHit && (nowMsFrame - this.latestEnvHit.timestamp < 250)) {
+          this._xrReticleTarget.set(this._envHitPos.x, this._envHitPos.y + 0.01, this._envHitPos.z);
+          hasTarget = true;
+        } else if (activeCamera) {
+          // 100% följsam golvprojektion även när hit-test tappar ytan (t.ex. mörka mattor/golv)
+          const floorY = (typeof this.lastKnownFloorY === 'number' && Number.isFinite(this.lastKnownFloorY))
+            ? this.lastKnownFloorY
+            : ((this._boundRefSpace === 'local-floor' && activeCamera.position.y > 0.6) ? 0 : (activeCamera.position.y - 1.4));
+
+          activeCamera.getWorldDirection(this._xrAimDir);
+          const horizX = this._xrAimDir.x;
+          const horizZ = this._xrAimDir.z;
+          const horizNorm = Math.hypot(horizX, horizZ);
+          const dirX = horizNorm > 0.001 ? (horizX / horizNorm) : 0;
+          const dirZ = horizNorm > 0.001 ? (horizZ / horizNorm) : -1;
+
+          let horizDist = 3.0;
+          if (this._xrAimDir.y < -0.05) {
+            const t = (floorY - activeCamera.position.y) / this._xrAimDir.y;
+            if (Number.isFinite(t) && t > 0) {
+              horizDist = Math.hypot(this._xrAimDir.x * t, this._xrAimDir.z * t);
+            }
+          }
+          horizDist = Math.max(1.0, Math.min(6.0, horizDist));
+
+          this._xrReticleTarget.set(
+            activeCamera.position.x + dirX * horizDist,
+            floorY + 0.01,
+            activeCamera.position.z + dirZ * horizDist
+          );
+          hasTarget = true;
+        }
+
+        if (hasTarget) {
+          if (typeof this.taserScene.showPlacementMarker === 'function') {
+            this.taserScene.showPlacementMarker();
+          } else {
+            xrReticle.visible = true;
+          }
+          if (!this._reticleInitialized) {
+            xrReticle.position.copy(this._xrReticleTarget);
+            this._reticleInitialized = true;
+          } else {
+            xrReticle.position.lerp(this._xrReticleTarget, 0.35);
+          }
+          xrReticle.rotation.set(0, 0, 0);
+          xrReticle.quaternion.identity();
+          xrReticle.updateMatrix();
+          xrReticle.updateMatrixWorld(true);
+        }
       }
     } else {
-      // Dölj alltid placement reticle helt efter placering
+      // Placering klar: stäng av ARCore hit-test helt för mjuk bildfrekvens och koppla bort gröna ringen från scenen
       this._reticleInitialized = false;
-      if (this.taserScene) {
+      if (this.xrHitTestSource || this.hitTestSourceRequested) {
+        this.cancelHitTestSource();
+      }
+      const markerStillActive = !!(xrReticle && (xrReticle.visible || xrReticle.parent));
+      if ((!this._markersHiddenInXR || markerStillActive) && this.taserScene) {
+        this._markersHiddenInXR = true;
         if (typeof this.taserScene.hideAllPlacementMarkers === 'function') {
           this.taserScene.hideAllPlacementMarkers();
         } else {
-          if (this.taserScene.placementMarker && this.taserScene.placementMarker.visible) {
+          if (this.taserScene.placementMarker) {
             this.taserScene.placementMarker.visible = false;
+            if (this.taserScene.placementMarker.parent) {
+              this.taserScene.placementMarker.parent.remove(this.taserScene.placementMarker);
+            }
           }
-          if (this.taserScene.reticle && this.taserScene.reticle.visible) {
-            this.taserScene.reticle.visible = false;
-          }
-          if (this.taserScene.xrReticle && this.taserScene.xrReticle.visible) {
-            this.taserScene.xrReticle.visible = false;
-          }
+          if (this.taserScene.reticle) this.taserScene.reticle.visible = false;
+          if (this.taserScene.xrReticle) this.taserScene.xrReticle.visible = false;
         }
       }
     }
 
-    // Live Target Dynamic Scenarios
+    // Live Target Dynamic Scenarios (yield to app.js randomized CHARGE/CIRCLE/STRAIGHT when active attack >= 3)
     const target = this.taserScene.taserGroup;
     const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
     const isScenarioHalted = this.targetSurrendered || this.taserScene.isTased || this.taserScene.figureFallen;
     const isScenarioPaused = nowMs < (this.targetPausedUntil || 0);
+    const appDrivenAttack = (typeof window !== 'undefined') &&
+      window.taserApp &&
+      window.taserApp.isScenarioActive &&
+      (window.threatLevel >= 3);
 
-    if (target && target.visible && !this.taserScene.figureFallen) {
+    if (target && target.visible && !this.taserScene.figureFallen && !appDrivenAttack) {
       if (isScenarioHalted || isScenarioPaused) {
         if (this.taserScene.actions && this.taserScene.activeAction === this.taserScene.actions['Walk']) {
           this.taserScene.setAnimation('Idle', 0.35);
@@ -969,6 +1029,7 @@ export class TaserXR {
     let lastGamma = null;
 
     const handleOrientation = (event) => {
+      if (this.xrSession) return;
       const rawAlpha = typeof event.alpha === 'number' && !isNaN(event.alpha) ? event.alpha : null;
       const rawBeta = typeof event.beta === 'number' && !isNaN(event.beta) ? event.beta : null;
       const rawGamma = typeof event.gamma === 'number' && !isNaN(event.gamma) ? event.gamma : null;
