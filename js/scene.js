@@ -2416,7 +2416,8 @@ export class TaserScene {
     aimNDC = { x: 0, y: 0 },
     ndc2 = null,
     fallbackDistance = 3.0,
-    tiltDeg = null
+    tiltDeg = null,
+    angleDeg = null
   }) {
     const isVRMode = (typeof window !== 'undefined') && (window.appMode === 'vr' || document.body.classList.contains('vr-active'));
     const rawMuzzle = this.muzzlePoint || (typeof window !== 'undefined' ? window.muzzlePoint : null);
@@ -2426,7 +2427,9 @@ export class TaserScene {
     const origin = this._v1;
     const dir1 = this._rayDir1;
     const dir2 = this._rayDir2;
-    const spreadDeg = chamber === 2 ? 3.5 : 12.0;
+    const spreadDeg = (typeof angleDeg === 'number' && !isNaN(angleDeg))
+      ? angleDeg
+      : (chamber === 2 ? 3.5 : 12.0);
     const safeDist = Math.max(0.5, Number(fallbackDistance) || 3.0);
     const gravDropDeg = safeDist > 3.0 ? Math.pow(safeDist - 3.0, 2) * 0.12 : 0;
     const spreadRad = THREE.MathUtils.degToRad(spreadDeg + gravDropDeg);
@@ -2442,30 +2445,21 @@ export class TaserScene {
       return { origin, dir1, dir2, muzzle };
     }
 
-    const useNdcBottom = !this.renderer.xr.isPresenting &&
-      !isVRMode &&
-      ndc2 &&
-      typeof ndc2.x === 'number' &&
-      typeof ndc2.y === 'number';
-
     this._ndcVec.set(aimNDC ? (aimNDC.x || 0) : 0, aimNDC ? (aimNDC.y || 0) : 0);
     this.raycaster.setFromCamera(this._ndcVec, activeCamera);
     origin.copy(this.raycaster.ray.origin);
     dir1.copy(this.raycaster.ray.direction).normalize();
 
-    if (useNdcBottom) {
-      this._ndcVec.set(ndc2.x, ndc2.y);
-      this.raycaster.setFromCamera(this._ndcVec, activeCamera);
-      dir2.copy(this.raycaster.ray.direction).normalize();
-    } else {
-      activeCamera.getWorldQuaternion(this._wireCamQuat);
-      const tiltRad = THREE.MathUtils.degToRad(-activeTiltDeg);
-      this._rayPitchAxis.set(1, 0, 0)
-        .applyQuaternion(this._wireCamQuat)
-        .applyAxisAngle(dir1, tiltRad)
-        .normalize();
-      dir2.copy(dir1).applyAxisAngle(this._rayPitchAxis, -spreadRad).normalize();
-    }
+    // Always use true 3D angular divergence (12° CQ / 3.5° SO) around camera pitch axis tilted by weapon cant
+    // so both laser dots and physical probe hits match distance * tan(angleDeg) on every screen size.
+    // Right-hand rule around dir1 (-Z): +activeTiltDeg tilts clockwise (top right, bottom grip left -> red laser down-left).
+    activeCamera.getWorldQuaternion(this._wireCamQuat);
+    const tiltRad = THREE.MathUtils.degToRad(activeTiltDeg);
+    this._rayPitchAxis.set(1, 0, 0)
+      .applyQuaternion(this._wireCamQuat)
+      .applyAxisAngle(dir1, tiltRad)
+      .normalize();
+    dir2.copy(dir1).applyAxisAngle(this._rayPitchAxis, -spreadRad).normalize();
 
     return { origin, dir1, dir2, muzzle: null };
   }
@@ -2728,7 +2722,7 @@ export class TaserScene {
     return { dartGroup, wireAnchor };
   }
 
-  fireDarts({ ndc1, ndc2, chamber, distance = 3.0, tiltDeg = null }) {
+  fireDarts({ ndc1, ndc2, chamber, distance = 3.0, tiltDeg = null, angleDeg = null }) {
     const activeCamera = this.renderer.xr.isPresenting
       ? this.renderer.xr.getCamera(this.camera)
       : this.camera;
@@ -2749,7 +2743,8 @@ export class TaserScene {
       aimNDC: ndc1 || { x: 0, y: 0 },
       ndc2,
       fallbackDistance: distance,
-      tiltDeg
+      tiltDeg,
+      angleDeg
     });
 
     const muzzlePos = origin.clone();
@@ -3664,7 +3659,8 @@ export class TaserScene {
       chamber: activeCartridge,
       aimNDC,
       ndc2: customNdcBottom,
-      fallbackDistance
+      fallbackDistance,
+      angleDeg: spreadDeg
     });
 
     // Broad-phase bounding sphere check so off-target rays skip expensive CPU SkinnedMesh intersection
@@ -3708,10 +3704,13 @@ export class TaserScene {
     }
 
     // Både kassett 1 och kassett 2 använder grön (#00ff00) övre punkt och röd (#ff0000) undre punkt
+    // K2 Standoff (3.5°) har autentisk pulserande röd laserpunkt på TASER 7
+    const isStandoffPulse = spreadDeg < 10;
+    const pulseWave = isStandoffPulse ? (0.5 + 0.5 * Math.sin(performance.now() * 0.022)) : 1.0;
     this.laserDotTop.material.color.setHex(0x00ff00);
     this.laserDotTop.material.opacity = 0.98;
     this.laserDotBottom.material.color.setHex(0xff0000);
-    this.laserDotBottom.material.opacity = 0.98;
+    this.laserDotBottom.material.opacity = isStandoffPulse ? (0.3 + 0.7 * pulseWave) : 0.98;
 
     let dist = Math.max(1.2, Math.min(7.5, Number(fallbackDistance) || 3.0));
     let topRoomHit = null;
@@ -3729,7 +3728,7 @@ export class TaserScene {
       topPoint = topRoomHit.point;
       this.laserDotTop.position.copy(topRoomHit.point).addScaledVector(topRoomHit.normal, 0.005);
     }
-    const dotScaleTop = Math.max(0.65, Math.min(2.2, dist * 0.35));
+    const dotScaleTop = Math.max(0.45, Math.min(1.5, dist * 0.24));
     this.laserDotTop.scale.set(dotScaleTop, dotScaleTop, dotScaleTop);
     this.laserDotTop.visible = true;
 
@@ -3749,7 +3748,8 @@ export class TaserScene {
       bottomPoint = bottomRoomHit.point;
       this.laserDotBottom.position.copy(bottomRoomHit.point).addScaledVector(bottomRoomHit.normal, 0.005);
     }
-    const dotScaleBot = Math.max(0.65, Math.min(2.2, distBottom * 0.35));
+    const baseBotScale = Math.max(0.45, Math.min(1.5, distBottom * 0.24));
+    const dotScaleBot = isStandoffPulse ? baseBotScale * (0.85 + 0.25 * pulseWave) : baseBotScale;
     this.laserDotBottom.scale.set(dotScaleBot, dotScaleBot, dotScaleBot);
     this.laserDotBottom.visible = true;
 

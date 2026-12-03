@@ -1031,13 +1031,15 @@ export class TaserApp {
       const vHeight = viewport ? viewport.clientHeight : 320;
       const vWidth = viewport ? viewport.clientWidth : 320;
       const chamberAngle = typeof this.fsm.getChamberAngle === 'function' ? this.fsm.getChamberAngle(firedChamber) : null;
+      const camFov = (this.scene && this.scene.camera && this.scene.camera.fov) ? this.scene.camera.fov : 50;
       const { ndc1, ndc2, spreadInfo } = this.ballistics.calculateNdcCoordinates(
         this.currentDistance,
         firedChamber,
         vHeight,
         this.getEffectiveTiltDeg(),
         vWidth,
-        chamberAngle
+        chamberAngle,
+        camFov
       );
 
       const isLiveARActive = !!(
@@ -1067,7 +1069,8 @@ export class TaserApp {
           ndc2,
           chamber: firedChamber,
           distance: effectiveDist,
-          tiltDeg: this.getEffectiveTiltDeg()
+          tiltDeg: this.getEffectiveTiltDeg(),
+          angleDeg: chamberAngle
         });
       }
 
@@ -1648,8 +1651,9 @@ export class TaserApp {
       }
     }
 
-    // In WebXR, 2D #laser-red is hidden (3D lasers are rendered in WebGL) — skip vp.clientHeight forced reflow!
-    if (isXRPresenting || !dom.laserRed) return;
+    // When 3D WebGL lasers render the dots (Desktop 3D, Mobile 3D, WebXR, VR), 2D #laser-red is hidden — skip DOM updates!
+    const uses3DLasers = !isLiveAR && !!(this.scene && this.scene.laserDotTop && this.scene.laserDotBottom);
+    if (isXRPresenting || uses3DLasers || !dom.laserRed) return;
 
     const tiltRad = (tiltDeg * Math.PI) / 180;
     const vH = (isLiveAR && dom.viewport && dom.viewport.clientHeight) || window.innerHeight || 760;
@@ -1737,6 +1741,8 @@ export class TaserApp {
     const flashlightOn = armedVisible && this.fsm.ledEnabled;
     const shouldShow = isLiveAR ? armedVisible : (armedVisible && hasCartridge);
 
+    const has3DLasers = !!(this.scene && this.scene.laserDotTop && this.scene.laserDotBottom);
+
     if (isPlacing) {
       if (flashlight) flashlight.style.display = 'none';
       if (laserGreen) laserGreen.style.display = 'none';
@@ -1745,7 +1751,8 @@ export class TaserApp {
       if (flashlight) flashlight.style.display = 'none';
       if (laserGreen) laserGreen.style.display = 'none';
       if (laserRed) laserRed.style.display = 'none';
-    } else if (isVRMode || isXRPresenting) {
+    } else if (isVRMode || isXRPresenting || has3DLasers) {
+      // 3D WebGL laser dots (laserDotTop/laserDotBottom) render the single true-angle green & red dots
       if (flashlight) flashlight.style.display = flashlightOn ? 'block' : 'none';
       if (laserGreen) laserGreen.style.display = 'none';
       if (laserRed) laserRed.style.display = 'none';
@@ -5564,13 +5571,15 @@ export class TaserApp {
         const vH = this._vpHeight || 320;
         const vW = this._vpWidth || 320;
         const activeChAngle = typeof this.fsm.getChamberAngle === 'function' ? this.fsm.getChamberAngle(currentCartridge) : null;
+        const camFov = (activeCamera && activeCamera.fov) ? activeCamera.fov : 50;
         const ballCoords = this.ballistics.calculateNdcCoordinates(
           this.currentDistance || 3.0,
           currentCartridge,
           vH,
           this.getEffectiveTiltDeg(),
           vW,
-          activeChAngle
+          activeChAngle,
+          camFov
         );
         customNdcBottom = ballCoords.ndc2;
       }

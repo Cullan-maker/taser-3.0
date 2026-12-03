@@ -509,6 +509,26 @@ test('Verbal compliance commands (lägg dig på mage, händerna på ryggen, kors
   assert.match(appJs, /setCompliancePose\(\{\s*headLook:\s*lookDir\s*\}\)/);
 });
 
+test('Desktop viewport stretches edge-to-edge without black letterbox sidebars', () => {
+  const desktopBlock = indexHtml.slice(indexHtml.indexOf('@media (min-width: 900px)'), indexHtml.indexOf('@media (min-width: 900px)') + 1500);
+  assert.match(desktopBlock, /width:\s*100vw/);
+  assert.match(desktopBlock, /max-width:\s*none/);
+  assert.match(desktopBlock, /padding:\s*0/);
+  assert.match(desktopBlock, /#viewport[\s\S]*?border-radius:\s*0/);
+});
+
+test('3D modes render only single 3D green/red laser dots (no duplicate 2D DOM dots) with matching cant sign and K2 pulse', () => {
+  const appJs = fs.readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
+  const sceneJs = fs.readFileSync(new URL('../js/scene.js', import.meta.url), 'utf8');
+
+  assert.match(appJs, /const has3DLasers = !!\(this\.scene && this\.scene\.laserDotTop && this\.scene\.laserDotBottom\)/);
+  assert.match(appJs, /else if \(isVRMode \|\| isXRPresenting \|\| has3DLasers\)/);
+  assert.match(appJs, /const uses3DLasers = !isLiveAR && !!\(this\.scene && this\.scene\.laserDotTop && this\.scene\.laserDotBottom\)/);
+  assert.match(sceneJs, /const tiltRad = THREE\.MathUtils\.degToRad\(activeTiltDeg\);/);
+  assert.match(sceneJs, /const isStandoffPulse = spreadDeg < 10;/);
+});
+
+
 
 
 

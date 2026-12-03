@@ -82,14 +82,18 @@ export class TaserBallistics {
     return Math.min(Math.max(rawPx, 14), vpH * 0.36);
   }
 
-  calculateNdcCoordinates(distance, chamber, viewportHeight = 320, tiltDeg = 0, viewportWidth = viewportHeight, angleDegOverride = null) {
+  calculateNdcCoordinates(distance, chamber, viewportHeight = 320, tiltDeg = 0, viewportWidth = viewportHeight, angleDegOverride = null, cameraFovDeg = 50) {
     const spreadInfo = this.calculateSpread(distance, chamber, angleDegOverride);
     const ndc1 = { x: 0, y: 0 }; // Top dart aligned with central aim
 
-    // Gravity ballistic drop on distances > 3.0m
+    // True perspective angular projection matching 3D camera FOV + gravity ballistic drop > 3.0m
     const safeDist = spreadInfo.distanceMeters;
-    const ballisticDrop = safeDist > 3.0 ? Math.pow(safeDist - 3.0, 2) * 0.002 : 0;
-    const totalDropNdcY = (spreadInfo.visualDropPx / (viewportHeight / 2)) + ballisticDrop;
+    const gravDropDeg = safeDist > 3.0 ? Math.pow(safeDist - 3.0, 2) * 0.12 : 0;
+    const safeFovDeg = Math.max(20, Math.min(110, Number(cameraFovDeg) || 50));
+    const halfFovTan = Math.tan(((safeFovDeg * 0.5) * Math.PI) / 180);
+    const effectiveAngleRad = ((spreadInfo.angleDeg + gravDropDeg) * Math.PI) / 180;
+    const ballisticDrop = Math.tan((gravDropDeg * Math.PI) / 180) / halfFovTan;
+    const totalDropNdcY = Math.tan(effectiveAngleRad) / halfFovTan;
 
     const tiltRad = ((Number(tiltDeg) || 0) * Math.PI) / 180;
     const aspectRatio = (viewportHeight > 0 && viewportWidth > 0) ? (viewportHeight / viewportWidth) : 1;

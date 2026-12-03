@@ -121,3 +121,21 @@ test('TaserBallistics enforces 7.6m max range, Adaptive Cross-Connect, and 3-Poi
   assert.equal(dryDriveStun.circuitClosed, true);
 });
 
+test('calculateNdcCoordinates preserves true angular spread independent of viewport height (4.3m @ 12° => ~92cm)', () => {
+  const b = new TaserBallistics();
+  const fovDeg = 50;
+  const halfFovTan = Math.tan(((fovDeg * 0.5) * Math.PI) / 180);
+
+  const mobile = b.calculateNdcCoordinates(4.3, 1, 320, 0, 390, 12, fovDeg);
+  const desktop = b.calculateNdcCoordinates(4.3, 1, 1080, 0, 1920, 12, fovDeg);
+
+  // NDC vertical drop must be identical across 320px and 1080px viewports (no desktop shrinking bug!)
+  assert.ok(Math.abs(mobile.ndc2.y - desktop.ndc2.y) < 1e-6);
+
+  // Projected physical spread at 4.3m must match HUD spread (~91-93 cm, NOT 15.2 cm!)
+  const projectedSpreadCm = Math.abs(desktop.ndc2.y) * 4.3 * halfFovTan * 100;
+  assert.ok(projectedSpreadCm > 90 && projectedSpreadCm < 96, `Expected ~92cm projected spread at 4.3m (12°), got ${projectedSpreadCm.toFixed(1)}cm`);
+  assert.ok(Math.abs(projectedSpreadCm - desktop.spreadInfo.spreadCm) < 2.5);
+});
+
+
