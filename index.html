@@ -998,6 +998,90 @@
         .fl-badge.open { background: rgba(250, 204, 21, 0.18); color: #fde047; border: 1px solid rgba(250,204,21,0.45); }
         .fl-badge.cross { background: rgba(56, 189, 248, 0.22); color: #7dd3fc; border: 1px solid rgba(56,189,248,0.55); }
 
+        /* Röstlogg (Speech Debrief Modal) */
+        .voice-log-filters {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 4px;
+            padding: 3px;
+            background: rgba(15, 23, 42, 0.85);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 7px;
+            margin-bottom: 8px;
+        }
+        .voice-log-filter-btn {
+            background: transparent;
+            border: none;
+            color: #94a3b8;
+            font-size: 10.5px;
+            font-weight: 600;
+            padding: 6px 8px;
+            border-radius: 5px;
+            cursor: pointer;
+            white-space: nowrap;
+            transition: background-color 140ms ease, color 140ms ease;
+        }
+        .voice-log-filter-btn.active {
+            background: rgba(252, 190, 0, 0.16);
+            color: #f8fafc;
+        }
+        .voice-log-list {
+            max-height: 260px;
+            overflow-y: auto;
+            background: rgba(2, 6, 23, 0.88);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            border-radius: 7px;
+            padding: 6px 10px;
+            text-align: left;
+            font-variant-numeric: tabular-nums;
+        }
+        .voice-log-item {
+            padding: 8px 0;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+        }
+        .voice-log-item:last-child { border-bottom: none; }
+        .vl-meta {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 5px;
+            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+            font-size: 10px;
+            color: #94a3b8;
+            margin-bottom: 3px;
+        }
+        .vl-time { color: #cbd5e1; font-weight: 600; }
+        .vl-offset { color: #94a3b8; }
+        .vl-cat-warning { color: #facc15; font-weight: 700; }
+        .vl-cat-command { color: #4ade80; font-weight: 700; }
+        .vl-cat-weapon { color: #38bdf8; font-weight: 700; }
+        .vl-cat-speech { color: #94a3b8; }
+        .vl-quote {
+            font-size: 12.5px;
+            line-height: 1.45;
+            color: #f8fafc;
+            word-break: break-word;
+        }
+        .vl-empty {
+            color: #94a3b8;
+            text-align: center;
+            padding: 18px 10px;
+            font-size: 11.5px;
+            line-height: 1.5;
+        }
+        .vl-empty p { margin: 0 0 10px 0; }
+        .vl-enable-mic-btn {
+            background: #0f766e !important;
+            max-width: 210px;
+            margin: 0 auto;
+        }
+        .log-deck-actions {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 6px;
+            margin-bottom: 8px;
+        }
+
         .active-line { width: 26px; height: 3.5px; background-color: transparent; border-radius: 2px; }
         .active-line.show { background-color: #ffff00; box-shadow: 0 0 6px rgba(255, 255, 0, 0.9); }
         .oled-inverted .active-line.show,
@@ -3739,6 +3823,7 @@
             </div>
             <div class="header-actions">
                 <button type="button" class="header-link-btn" id="btn-firing-log">Enhetslogg</button>
+                <button type="button" class="header-link-btn" id="btn-voice-log">Röstlogg</button>
                 <button type="button" class="header-link-btn" id="btn-info">Lathund</button>
                 <button type="button" class="header-link-btn accent" id="btn-switch-role">Byt läge</button>
                 <a id="btn-standalone" href="https://ais-pre-oqfnntkcjbmle7zu7sxpze-521049562048.europe-west2.run.app" target="_blank" class="pwa-btn" style="text-decoration:none;" title="Öppna i egen flik">Full vy</a>
@@ -3958,13 +4043,18 @@
                                 <button class="action-btn btn-gyro" id="btn-gyro">Gyro: AV</button>
                                 <button class="action-btn btn" id="btn-place">Flytta mål</button>
                             </div>
-                            <div class="btn-grid-compact" style="grid-template-columns: 1fr;">
-                                <button class="action-btn" id="btn-firing-log-secondary">Öppna Enhetslogg</button>
+                            <div class="btn-grid-two">
+                                <button class="action-btn" id="btn-firing-log-secondary">Enhetslogg</button>
+                                <button class="action-btn" id="btn-voice-log-secondary">Röstlogg</button>
                             </div>
                         </div>
 
-                        <!-- FLIK 4: LOGG (Rymlig händelselogg utan trängsel) -->
+                        <!-- FLIK 4: LOGG (Rymlig händelselogg + direktknapp till Röstlogg & Enhetslogg) -->
                         <div class="deck-panel" id="deck-panel-logg" role="tabpanel">
+                            <div class="log-deck-actions">
+                                <button type="button" class="action-btn" id="btn-voice-log-deck">Öppna Röstlogg</button>
+                                <button type="button" class="action-btn" id="btn-firing-log-deck">Öppna Enhetslogg</button>
+                            </div>
                             <div class="log-box" id="log" style="height:150px; margin-top:0; font-family:'JetBrains Mono', monospace;"></div>
                         </div>
                     </div>
@@ -4025,6 +4115,28 @@
             <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px; margin-top:10px;">
                 <button class="action-btn" id="btn-clear-firing-log" style="background:#334155;">🗑️ Rensa logg</button>
                 <button class="action-btn" onclick="window.closeModal('firing-log-modal')" style="background:#0f766e;">Stäng</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Röstlogg Modal (Transkription av allt som sagts under momentet) -->
+    <div id="voice-log-modal" class="modal-overlay">
+        <div class="modal-content">
+            <button class="modal-close" id="btn-close-voice-log" aria-label="Stäng röstlogg">×</button>
+            <h2>Röstlogg – Sagt under momentet</h2>
+            <div class="firing-log-summary" id="voice-log-summary"></div>
+            <div class="voice-log-filters" role="group" aria-label="Filtrera röstlogg">
+                <button type="button" class="voice-log-filter-btn active" data-voice-filter="all" aria-pressed="true">Alla</button>
+                <button type="button" class="voice-log-filter-btn" data-voice-filter="tactical" aria-pressed="false">Varning &amp; Befallning</button>
+                <button type="button" class="voice-log-filter-btn" data-voice-filter="speech" aria-pressed="false">Övrigt tal</button>
+            </div>
+            <div class="voice-log-list" id="voice-log-list">
+                <div class="vl-empty"><p>Inget tal registrerat ännu.</p></div>
+            </div>
+            <div style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap:8px; margin-top:10px;">
+                <button type="button" class="action-btn" id="btn-copy-voice-log" style="background:#1e3a8a;">Kopiera</button>
+                <button type="button" class="action-btn" id="btn-clear-voice-log" style="background:#334155;">Rensa</button>
+                <button type="button" class="action-btn" onclick="window.closeModal('voice-log-modal')" style="background:#0f766e;">Stäng</button>
             </div>
         </div>
     </div>
@@ -4408,7 +4520,7 @@
           ctx.restore();
         }
 
-        function updateCIDTexture(c1Loaded, c2Loaded, batteryPct = 99, isSafe = true, activeCh = activeCartridge, isFunkMode = false) {
+        function updateCIDTexture(c1State, c2State, batteryPct = 99, isSafe = true, activeCh = activeCartridge, isFunkMode = false, extra = {}) {
           if (!weaponInitialized) return;
           ensureCIDCanvas();
           const ctx = cidCtx;
@@ -4416,6 +4528,26 @@
           const H = cidCanvas.height;
 
           const hasPower = batteryPct > 0;
+          if (typeof window.renderTaser7CIDCanvas === 'function') {
+            const battBars = hasPower ? Math.max(1, Math.min(5, Math.ceil((batteryPct / 100) * 5))) : 0;
+            window.renderTaser7CIDCanvas(ctx, W, H, {
+              hasBattery: hasPower,
+              isSafe: !!isSafe,
+              isFunk: !!isFunkMode,
+              stealth: !!extra.stealth,
+              ch1: c1State,
+              ch2: c2State,
+              activeCh,
+              battBars,
+              cycleCount: extra.cycleCount || 0,
+              cycleTag: extra.cycleTag || '',
+              cycleExtended: !!extra.cycleExtended,
+              syncing: !!extra.syncing,
+              firmwareVersion: extra.firmwareVersion || ''
+            });
+            if (cidTexture) cidTexture.needsUpdate = true;
+            return;
+          }
 
           // Säkrat läge eller inget batteri: CID-skärmen ska vara helt svart/släckt
           if (isSafe || !hasPower) {
@@ -4425,6 +4557,8 @@
             return;
           }
 
+          const c1Loaded = c1State === true || String(c1State).toLowerCase() === 'loaded';
+          const c2Loaded = c2State === true || String(c2State).toLowerCase() === 'loaded';
           const pct = Math.max(0, Math.min(100, Math.round(batteryPct)));
           const battX = 350;
           const battY = 30;
@@ -4516,19 +4650,29 @@
 
           const invScale = metrics.invScale || 1;
 
-          // CID-skärm som child på weaponMesh (ca 1 mm offset ovanpå vapnets skärm på baksidan)
-          const cidGeo = new THREE.PlaneGeometry(0.034 * invScale, 0.017 * invScale);
-          const cidMat = new THREE.MeshBasicMaterial({
-            map: cidTexture,
-            side: THREE.DoubleSide,
-            toneMapped: false
-          });
-          cidMesh = new THREE.Mesh(cidGeo, cidMat);
-          cidMesh.name = 'Taser7_CID_Screen';
-          cidMesh.position.copy(metrics.cidPos);
-          cidMesh.rotation.copy(metrics.cidRot);
-          cidMesh.renderOrder = 20;
-          targetWeapon.add(cidMesh);
+          // Återanvänd inbyggd Taser7_CID_Screen om den skulpterade 3D-modellen redan har den monterad bak
+          const existingCid = targetWeapon.getObjectByName ? targetWeapon.getObjectByName('Taser7_CID_Screen') : null;
+          if (existingCid && existingCid.material) {
+            existingCid.material.map = cidTexture;
+            existingCid.material.color.setHex(0xffffff);
+            existingCid.material.toneMapped = false;
+            existingCid.material.needsUpdate = true;
+            cidMesh = existingCid;
+          } else {
+            // CID-skärm som child på weaponMesh (ovanpå vapnets bakre CID-panel)
+            const cidGeo = new THREE.PlaneGeometry(0.043 * invScale, 0.019 * invScale);
+            const cidMat = new THREE.MeshBasicMaterial({
+              map: cidTexture,
+              side: THREE.DoubleSide,
+              toneMapped: false
+            });
+            cidMesh = new THREE.Mesh(cidGeo, cidMat);
+            cidMesh.name = 'Taser7_CID_Screen';
+            cidMesh.position.copy(metrics.cidPos);
+            cidMesh.rotation.copy(metrics.cidRot);
+            cidMesh.renderOrder = 20;
+            targetWeapon.add(cidMesh);
+          }
 
           // Två små mattsvarta THREE.Mesh-overlays framför mynningen för Kassett 1 (övre) & Kassett 2 (undre)
           const overlayGeo = new THREE.CircleGeometry(0.0085 * invScale, 16);
@@ -4566,66 +4710,28 @@
           }
         }
 
-        // Fallback-vapen (multi-part Taser 7) om taser_7_w_safariland_holster.glb saknas lokalt
+        // Skulpterat 3D TASER 7-vapen (gul kropp, ergonomiskt svart grepp, multi-barrel dubbelkassett)
         function createFallbackTaser7Weapon() {
+          if (typeof window.buildTaser7WeaponModel === 'function') {
+            return window.buildTaser7WeaponModel(THREE, { name: 'Taser7_ProceduralFallback' });
+          }
           const group = new THREE.Group();
           group.name = 'Taser7_ProceduralFallback';
-
-          const blackPolymer = new THREE.MeshStandardMaterial({ color: 0x1a1d24, roughness: 0.55, metalness: 0.25 });
-          const gripRubber = new THREE.MeshStandardMaterial({ color: 0x101216, roughness: 0.88, metalness: 0.05 });
-          const taserYellow = new THREE.MeshStandardMaterial({ color: 0xf1c40f, roughness: 0.42, metalness: 0.12 });
-          const steelMat = new THREE.MeshStandardMaterial({ color: 0xd1d5db, roughness: 0.2, metalness: 0.9 });
-
-          // Övre polymerkropp (slide)
-          const bodyMesh = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.044, 0.15), blackPolymer);
-          bodyMesh.position.set(0, 0.025, -0.01);
+          const yellowMat = new THREE.MeshStandardMaterial({ color: 0xfcbe00, roughness: 0.36, metalness: 0.08 });
+          const bodyMesh = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.046, 0.18), yellowMat);
           group.add(bodyMesh);
-
-          // Gul toppmarkering & bakre kåpa
-          const yellowTop = new THREE.Mesh(new THREE.BoxGeometry(0.037, 0.012, 0.10), taserYellow);
-          yellowTop.position.set(0, 0.045, 0.005);
-          group.add(yellowTop);
-
-          // Ergonomiskt gult grepp
-          const gripMesh = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.095, 0.042), taserYellow);
-          gripMesh.position.set(0, -0.042, 0.042);
-          gripMesh.rotation.x = 0.24;
-          group.add(gripMesh);
-
-          // Texturerade svarta greppanel-inlägg
-          const gripPad = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.072, 0.028), gripRubber);
-          gripPad.position.set(0, -0.042, 0.042);
-          gripPad.rotation.x = 0.24;
-          group.add(gripPad);
-
-          // Främre dubbla kassetthus (Kammare 1 övre, Kammare 2 undre)
-          const bayHousing = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.046, 0.045), taserYellow);
-          bayHousing.position.set(0, 0.022, -0.095);
-          group.add(bayHousing);
-
-          // Elektrodpinnar fram
-          const pinGeo = new THREE.CylinderGeometry(0.002, 0.002, 0.012, 8);
-          const pinL = new THREE.Mesh(pinGeo, steelMat);
-          pinL.rotation.x = Math.PI / 2;
-          pinL.position.set(-0.012, 0.036, -0.118);
-          group.add(pinL);
-          const pinR = new THREE.Mesh(pinGeo, steelMat);
-          pinR.rotation.x = Math.PI / 2;
-          pinR.position.set(0.012, 0.036, -0.118);
-          group.add(pinR);
-
-          // Bakre CID-ram på ovansidan/baksidan
-          const cidHousing = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.022, 0.012), blackPolymer);
-          cidHousing.position.set(0, 0.042, 0.066);
-          cidHousing.rotation.x = -0.25;
-          group.add(cidHousing);
-
-          // Riktmedel (sikten)
-          const frontSight = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.006, 0.006), new THREE.MeshBasicMaterial({ color: 0x00ff66 }));
-          frontSight.position.set(0, 0.053, -0.078);
-          group.add(frontSight);
-
-          return group;
+          return {
+            group,
+            metrics: {
+              invScale: 1,
+              cidPos: new THREE.Vector3(0, 0.022, 0.079),
+              cidRot: new THREE.Euler(-0.22, 0, 0),
+              c1Pos: new THREE.Vector3(-0.0145, 0.006, -0.161),
+              c2Pos: new THREE.Vector3(0.0145, 0.006, -0.161),
+              muzzlePos: new THREE.Vector3(0, 0.006, -0.160),
+              muzzleRot: new THREE.Euler(0, 0, 0)
+            }
+          };
         }
 
         function bakeMeshTransformAndNormalize(obj) {
@@ -4728,30 +4834,14 @@
               },
               undefined,
               () => {
-                // Fallback om GLB inte hittas lokalt
-                const fallbackMesh = createFallbackTaser7Weapon();
-                attachReadyWeapon(fallbackMesh, {
-                  invScale: 1,
-                  cidPos: new THREE.Vector3(0, 0.044, 0.073),
-                  cidRot: new THREE.Euler(-0.25, 0, 0),
-                  c1Pos: new THREE.Vector3(0, 0.032, -0.119),
-                  c2Pos: new THREE.Vector3(0, 0.011, -0.119),
-                  muzzlePos: new THREE.Vector3(0, 0.022, -0.120),
-                  muzzleRot: new THREE.Euler(0, 0, 0)
-                });
+                // Skulpterad egen 3D TASER 7 om GLB inte finns lokalt
+                const built = createFallbackTaser7Weapon();
+                attachReadyWeapon(built.group, built.metrics);
               }
             );
           } else {
-            const fallbackMesh = createFallbackTaser7Weapon();
-            attachReadyWeapon(fallbackMesh, {
-              invScale: 1,
-              cidPos: new THREE.Vector3(0, 0.044, 0.073),
-              cidRot: new THREE.Euler(-0.25, 0, 0),
-              c1Pos: new THREE.Vector3(0, 0.032, -0.119),
-              c2Pos: new THREE.Vector3(0, 0.011, -0.119),
-              muzzlePos: new THREE.Vector3(0, 0.022, -0.120),
-              muzzleRot: new THREE.Euler(0, 0, 0)
-            });
+            const built = createFallbackTaser7Weapon();
+            attachReadyWeapon(built.group, built.metrics);
           }
         }
 
@@ -4845,19 +4935,22 @@
 
         function syncWeaponOverlays(fsm) {
           if (!fsm) return;
-          const c1State = String(fsm.chamber1 || '').toLowerCase();
-          const c2State = String(fsm.chamber2 || '').toLowerCase();
-          const c1Loaded = c1State === 'loaded';
-          const c2Loaded = c2State === 'loaded';
+          const c1State = String(fsm.chamber1 || 'empty').toLowerCase();
+          const c2State = String(fsm.chamber2 || 'empty').toLowerCase();
           const c1Fired = c1State === 'fired';
           const c2Fired = c2State === 'fired';
-          const batteryPct = fsm.hasBattery ? 99 : 0;
+          const battPct = fsm.hasBattery ? (typeof fsm.getBatteryPercent === 'function' ? fsm.getBatteryPercent() : 99) : 0;
           const isFunkMode = !!fsm.functionCheckMode || (typeof window !== 'undefined' && window.state && !!window.state.functionCheckMode);
 
           if (chamber1Overlay) chamber1Overlay.visible = c1Fired;
           if (chamber2Overlay) chamber2Overlay.visible = c2Fired;
           const resolvedActive = syncActiveCartridgeFromFSM(fsm);
-          updateCIDTexture(c1Loaded, c2Loaded, batteryPct, !!fsm.isSafe, resolvedActive, isFunkMode);
+          updateCIDTexture(c1State, c2State, battPct, !!fsm.isSafe, resolvedActive, isFunkMode, {
+            stealth: !!fsm.stealthMode,
+            syncing: !!fsm.batterySyncing,
+            firmwareVersion: fsm.firmwareVersion || '',
+            cycleCount: fsm.cycleTimer ? fsm.cycleCount : 0
+          });
         }
         window.syncWeaponOverlays = syncWeaponOverlays;
 

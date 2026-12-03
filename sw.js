@@ -22,6 +22,7 @@ const PRECACHE_ASSETS = [
   './js/mobile-launcher.js',
   './js/tactile-input.js',
   './js/lifecycle.js',
+  './js/taser7-model.js',
   './icons/icon-192x192.png',
   './icons/icon-512x512.png',
   './icons/icon-maskable-512x512.png',

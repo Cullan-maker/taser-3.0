@@ -382,6 +382,135 @@ test('WebXR detaches green placement ring after lock, cancels hit-test source, a
   assert.ok(syncIdx !== -1 && returnIdx !== -1 && syncIdx < returnIdx, 'taserModel must sync to activeCamera BEFORE early-returning on !warningArcActive');
 });
 
+test('WebXR distance HUD tracks cumulative movement against last displayed value without floor hijack, and Röstlogg logs all spoken phrases', async () => {
+  const appJs = fs.readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
+  const { TaserVoice } = await import('../js/voice.js');
+
+  // WebXR distance tracking: compares against _lastDisplayedXrDist and only overrides with laserHit when isDummyHit is true
+  assert.match(appJs, /this\._lastDisplayedXrDist/);
+  assert.match(appJs, /laserHit\s*&&\s*laserHit\.hit\s*&&\s*laserHit\.isDummyHit/);
+  assert.match(appJs, /shownDelta\s*>=\s*0\.04/);
+
+  // Röstlogg UI & wiring
+  assert.match(indexHtml, /id="voice-log-modal"/);
+  assert.match(indexHtml, /id="btn-voice-log"/);
+  assert.match(indexHtml, /id="btn-voice-log-deck"/);
+  assert.match(indexHtml, /id="voice-log-list"/);
+  assert.match(appJs, /openVoiceLog\s*\(/);
+  assert.match(appJs, /recordVoiceTranscript\s*\(/);
+  assert.match(appJs, /renderVoiceLogModal\s*\(/);
+
+  // Runtime test: TaserVoice captures both matched commands AND arbitrary free speech in transcriptHistory & onTranscript
+  const captured = [];
+  const voice = new TaserVoice({
+    onTranscript: (entry) => captured.push(entry)
+  });
+  voice.processTranscript('Hej, vi behöver prata lugnt nu');
+  voice.processTranscript('Polis, stanna!');
+  voice.processTranscript('El, el, el!');
+
+  assert.equal(captured.length, 3, 'All 3 spoken utterances (including free speech) must be captured');
+  assert.equal(captured[0].category, 'speech');
+  assert.equal(captured[0].text, 'Hej, vi behöver prata lugnt nu');
+  assert.equal(captured[1].category, 'command');
+  assert.equal(captured[1].command, 'POLIS_STANNA');
+  assert.equal(captured[2].category, 'warning');
+  assert.equal(captured[2].command, 'VARNING_EL');
+  assert.equal(voice.getTranscriptHistory().length, 3);
+  voice.clearTranscriptHistory();
+  assert.equal(voice.getTranscriptHistory().length, 0);
+});
+
+test('Custom sculpted procedural 3D TASER 7 model is wired into FPS viewmodel, fallback builder, and service worker', async () => {
+  const taserModelJs = fs.readFileSync(new URL('../js/taser7-model.js', import.meta.url), 'utf8');
+  const sceneJs = fs.readFileSync(new URL('../js/scene.js', import.meta.url), 'utf8');
+  const swJs = fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
+  const mod = await import('../js/taser7-model.js');
+
+  assert.equal(typeof mod.buildTaser7WeaponModel, 'function');
+  assert.equal(typeof mod.renderTaser7CIDCanvas, 'function');
+
+  // Sculpted TASER 7 anatomy: beveled yellow receiver, stippled curved black grip, trigger guard & moving trigger, multi-barrel dual bays, 4 muzzle anchors, canted CID proud of rear bevel
+  assert.match(taserModelJs, /TASER7_YellowReceiver/);
+  assert.match(taserModelJs, /createStippleBumpTexture/);
+  assert.match(taserModelJs, /TASER7_ErgonomicGrip/);
+  assert.match(taserModelJs, /guardOuter\.holes\.push\(guardHole\)/);
+  assert.match(taserModelJs, /TASER7_TriggerPivot/);
+  assert.match(taserModelJs, /TASER7_CartridgeBay_/);
+  assert.match(taserModelJs, /'1_top'/);
+  assert.match(taserModelJs, /'1_bottom'/);
+  assert.match(taserModelJs, /'2_top'/);
+  assert.match(taserModelJs, /'2_bottom'/);
+  assert.match(taserModelJs, /Taser7_CID_Screen/);
+  assert.match(taserModelJs, /cidGroup\.position\.set\(0,\s*0\.0235,\s*0\.0838\)/);
+
+  // Runtime test: renderTaser7CIDCanvas draws empty (dashed + slash), fired (X), loaded, funk-inverted, and cycle countdown states cleanly
+  const ops = [];
+  const mockCtx = {
+    save() {}, restore() {}, clearRect() {},
+    fillRect(...a) { ops.push(['fillRect', ...a]); },
+    strokeRect(...a) { ops.push(['strokeRect', ...a]); },
+    beginPath() {}, closePath() {}, moveTo() {}, lineTo() {}, quadraticCurveTo() {},
+    stroke() { ops.push(['stroke']); },
+    fill() { ops.push(['fill']); },
+    setLineDash(d) { ops.push(['dash', d.length]); },
+    fillText(t) { ops.push(['text', t]); }
+  };
+  mod.renderTaser7CIDCanvas(mockCtx, 512, 224, { hasBattery: true, isSafe: false, ch1: 'empty', ch2: 'fired', activeCh: 2, battBars: 4 });
+  assert.ok(ops.some((o) => o[0] === 'dash' && o[1] > 0), 'Empty bay must draw dashed outline on 3D rear CID');
+  ops.length = 0;
+  mod.renderTaser7CIDCanvas(mockCtx, 512, 224, { hasBattery: true, isSafe: false, cycleCount: 3, cycleTag: 'SLUTEN 22Hz' });
+  assert.ok(ops.some((o) => o[0] === 'text' && o[1] === '3 SEK'), 'Active cycle countdown must render on 3D rear CID');
+  assert.ok(ops.some((o) => o[0] === 'text' && o[1] === 'SLUTEN 22HZ'), 'Active cycle tag must render on 3D rear CID');
+
+  // FPS viewmodel & fallback integration
+  assert.match(sceneJs, /import\s*\{\s*buildTaser7WeaponModel,\s*renderTaser7CIDCanvas\s*\}\s*from\s*'\.\/taser7-model\.js/);
+  assert.match(sceneJs, /window\.buildTaser7WeaponModel\s*=\s*buildTaser7WeaponModel/);
+  assert.match(sceneJs, /window\.renderTaser7CIDCanvas\s*=\s*renderTaser7CIDCanvas/);
+  assert.match(sceneJs, /this\._fpsTriggerPivot\s*=\s*built\.parts\.triggerPivot/);
+  assert.match(sceneJs, /this\._fpsTriggerPivot\.rotation\.x\s*=/);
+  assert.match(indexHtml, /window\.buildTaser7WeaponModel/);
+  assert.match(indexHtml, /window\.renderTaser7CIDCanvas/);
+  assert.match(swJs, /'\.\/js\/taser7-model\.js'/);
+});
+
+test('Verbal compliance commands (lägg dig på mage, händerna på ryggen, korsa benen, titta åt höger/vänster) match accurately and drive 3D skeletal poses', async () => {
+  const { TaserVoice } = await import('../js/voice.js');
+  const sceneJs = fs.readFileSync(new URL('../js/scene.js', import.meta.url), 'utf8');
+  const appJs = fs.readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
+
+  const voice = new TaserVoice();
+  assert.equal(voice.matchTranscript('Lägg dig på mage').command, 'LAGG_DIG_PA_MAGE');
+  assert.equal(voice.matchTranscript('Lägg dig platt på magen nu!').command, 'LAGG_DIG_PA_MAGE');
+  assert.equal(voice.matchTranscript('Händerna på ryggen').command, 'HANDERNA_PA_RYGGEN');
+  assert.equal(voice.matchTranscript('Lägg händerna bakom ryggen!').command, 'HANDERNA_PA_RYGGEN');
+  assert.equal(voice.matchTranscript('Korsa benen').command, 'KORSA_BENEN');
+  assert.equal(voice.matchTranscript('Korsa fötterna!').command, 'KORSA_BENEN');
+  assert.equal(voice.matchTranscript('Titta åt höger').command, 'TITTA_AT_HOGER');
+  assert.equal(voice.matchTranscript('Titta åt vänster').command, 'TITTA_AT_VANSTER');
+  assert.equal(voice.matchTranscript('Vrid huvudet åt vänster').command, 'TITTA_AT_VANSTER');
+  assert.equal(voice.matchTranscript('Titta rakt fram').command, 'TITTA_RAKT_FRAM');
+  assert.equal(voice.matchTranscript('Ställ dig upp').command, 'STALL_DIG_UPP');
+
+  // 3D scene caches head/neck/leg bones and drives compliance poses even after prone/fallen state
+  assert.match(sceneJs, /setCompliancePose\s*\(/);
+  assert.match(sceneJs, /updateCompliancePosture\s*\(/);
+  assert.match(sceneJs, /_blendCharSpaceRotation\s*\(/);
+  assert.match(sceneJs, /this\.cachedBones\.head\s*=\s*c/);
+  assert.match(sceneJs, /this\.cachedBones\.lThigh\s*=\s*c/);
+  assert.match(sceneJs, /this\.cachedBones\.rCalf\s*=\s*c/);
+  assert.match(sceneJs, /this\.figureFallen\s*&&\s*!this\.isTased\s*&&\s*this\.show3DModel/);
+
+  // App allows post-ground compliance commands (unless mid-NMI shock cycle) and calls setCompliancePose
+  assert.match(appJs, /postGroundComplianceCmds/);
+  assert.match(appJs, /setCompliancePose\(\{\s*body:\s*'prone'\s*\}\)/);
+  assert.match(appJs, /setCompliancePose\(\{\s*hands:\s*'behind_back'\s*\}\)/);
+  assert.match(appJs, /setCompliancePose\(\{\s*legs:\s*'crossed'\s*\}\)/);
+  assert.match(appJs, /setCompliancePose\(\{\s*headLook:\s*lookDir\s*\}\)/);
+});
+
+
+
 
 
 

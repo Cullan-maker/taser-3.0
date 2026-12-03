@@ -15,8 +15,10 @@ export class TaserVoice {
     this._restartAttempts = 0;
 
     this.onCommand = options.onCommand || null;
+    this.onTranscript = options.onTranscript || null;
     this.onStatusChange = options.onStatusChange || null;
     this.onLog = options.onLog || null;
+    this.transcriptHistory = [];
 
     this.init();
   }
@@ -179,7 +181,7 @@ export class TaserVoice {
       this.isListening = true;
       this.recognition.start();
       this.notifyStatus(true, 'Lyssnar...');
-      this.log("🎙️ <span style='color:#2ecc71; font-weight:bold;'>Röststyrning aktiv ('sv-SE').</span> Betvinga t.ex.: <i>'Polis, stanna!'</i>, <i>'El, el, el!'</i>, <i>'Släpp kofoten/kniven/basebollträet!'</i>, <i>'Rör dig inte!'</i>, <i>'Backa!'</i>, <i>'Ner på knä!'</i>, <i>'Händerna på ryggen!'</i>, <i>'Lägg dig ner!'</i>, <i>'Lugna ner dig!'</i>.");
+      this.log("🎙️ <span style='color:#2ecc71; font-weight:bold;'>Röststyrning aktiv ('sv-SE').</span> Betvinga t.ex.: <i>'Polis, stanna!'</i>, <i>'El, el, el!'</i>, <i>'Släpp kniven!'</i>, <i>'Lägg dig på mage!'</i>, <i>'Händerna på ryggen!'</i>, <i>'Korsa benen!'</i>, <i>'Titta åt höger/vänster!'</i>, <i>'Ner på knä!'</i>, <i>'Händerna upp!'</i>.");
       return true;
     } catch (e) {
       this.isListening = true;
@@ -278,8 +280,30 @@ export class TaserVoice {
       (lower.includes('redo') && lower.includes('använda'));
 
     // --- 4. BETVINGANDE BEFALLNINGAR (Svensk polisiär betvingan) ---
-    const isLaggDigNer = /(?:lägg|lagg|ligg)\s+(?:dig|er)(?:\s+(?:ner|platt|på\s+mage|på\s+marken|på\s+golvet))?/i.test(lower) ||
-      /(?:ner\s+på\s+(?:marken|golvet|mage)|på\s+(?:marken|golvet)\s+nu|ligg\s+(?:ner|kvar|still)|stanna\s+kvar\s+på\s+marken)/i.test(lower);
+    const isLaggDigPaMage =
+      /(?:lägg|lagg|ligg|rulla|vänd)\s+(?:dig|er)(?:\s+(?:ner|platt|över))?\s+på\s+mag(?:e|en)/i.test(lower) ||
+      /(?:ner\s+på\s+mag(?:e|en)|platt\s+på\s+mag(?:e|en)|^\s*på\s+mag(?:e|en)\b)/i.test(lower);
+
+    const isLaggDigNer = !isLaggDigPaMage && (
+      /(?:lägg|lagg|ligg)\s+(?:dig|er)(?:\s+(?:ner|platt|på\s+marken|på\s+golvet))?/i.test(lower) ||
+      /(?:ner\s+på\s+(?:marken|golvet)|på\s+(?:marken|golvet)\s+nu|ligg\s+(?:ner|kvar|still)|stanna\s+kvar\s+på\s+marken)/i.test(lower)
+    );
+
+    const isKorsaBenen =
+      /(?:korsa\s+(?:dina\s+)?(?:ben(?:en)?|fötter(?:na)?|vrister(?:na)?|anklar(?:na)?)|lägg\s+(?:dina\s+)?(?:ben(?:en)?|fötter(?:na)?)\s+i\s+kors|ben(?:en)?\s+i\s+kors)/i.test(lower);
+
+    const isTittaAtHoger =
+      /(?:titta|se|kolla|vrid\s+huvud(?:et)?|vänd\s+huvud(?:et)?|blicka)\s+(?:åt\s+|till\s+)?höger/i.test(lower) ||
+      /\btitta\s+bort\b/i.test(lower);
+
+    const isTittaAtVanster =
+      /(?:titta|se|kolla|vrid\s+huvud(?:et)?|vänd\s+huvud(?:et)?|blicka)\s+(?:åt\s+|till\s+)?vänster/i.test(lower);
+
+    const isTittaRaktFram =
+      /(?:titta|se|kolla)\s+(?:rakt\s+fram|framåt|på\s+mig)/i.test(lower);
+
+    const isStallDigUpp =
+      /(?:ställ\s+dig\s+upp|res\s+dig(?:\s+upp)?|upp\s+på\s+fötter(?:na)?|stå\s+upp)/i.test(lower);
 
     const isNerPaKna = /(?:ner\s+på\s+knä|gå\s+ner\s+på\s+knä|sätt\s+dig\s+(?:ner|på\s+knä)|sitt\s+ner|på\s+knä\s+nu)/i.test(lower);
 
@@ -293,7 +317,7 @@ export class TaserVoice {
     );
 
     const isHandernaPaRyggen =
-      /(?:händerna\s+(?:på|bakom)\s+(?:ryggen|huvudet|nacken)|lägg\s+händerna\s+(?:på|bakom)|vänd\s+dig\s+om|titta\s+bort)/i.test(lower);
+      /(?:händerna\s+(?:på|bakom)\s+(?:ryggen|huvudet|nacken)|(?:lägg|sätt|för|håll)\s+(?:dina\s+)?händerna\s+(?:på|bakom)\s*(?:ryggen|huvudet|nacken)?|vänd\s+dig\s+om)/i.test(lower);
 
     const isHandernaUpp = !isHandernaPaRyggen && (
       /(?:händerna\s+(?:upp|i\s+vädret|synliga|där\s+jag\s+ser)|upp\s+med\s+händerna|sträck\s+upp\s+händerna|visa\s+(?:mig\s+)?(?:dina\s+)?händerna|ta\s+ut\s+händerna\s+ur\s+fickorna|håll\s+händerna\s+synliga)/i.test(lower)
@@ -341,8 +365,20 @@ export class TaserVoice {
       command = 'VARNING_ELCHOCKVAPEN';
     } else if (isBeredd) {
       command = 'VARNING_BEREDD';
+    } else if (isLaggDigPaMage) {
+      command = 'LAGG_DIG_PA_MAGE';
     } else if (isLaggDigNer) {
       command = 'LAGG_DIG_NER';
+    } else if (isKorsaBenen) {
+      command = 'KORSA_BENEN';
+    } else if (isTittaAtHoger) {
+      command = 'TITTA_AT_HOGER';
+    } else if (isTittaAtVanster) {
+      command = 'TITTA_AT_VANSTER';
+    } else if (isTittaRaktFram) {
+      command = 'TITTA_RAKT_FRAM';
+    } else if (isStallDigUpp) {
+      command = 'STALL_DIG_UPP';
     } else if (isNerPaKna) {
       command = 'NER_PA_KNA';
     } else if (isSlappKniven) {
@@ -368,12 +404,48 @@ export class TaserVoice {
     return { command, raw, mentionedWeapon };
   }
 
+  classifyCommand(command) {
+    if (!command) return 'speech';
+    if (command.startsWith('VARNING_')) return 'warning';
+    if (command.startsWith('VAPEN_') || command === 'STARTA_ANGREPP' || command === 'STOPPA_ANGREPP') return 'weapon';
+    return 'command';
+  }
+
+  getTranscriptHistory() {
+    return this.transcriptHistory.slice();
+  }
+
+  clearTranscriptHistory() {
+    this.transcriptHistory = [];
+  }
+
   processTranscript(transcript) {
     if (!transcript) return null;
     const match = this.matchTranscript(transcript);
     if (!match.raw) return null;
 
+    const now = Date.now();
+    const d = new Date(now);
+    const pad2 = (n) => String(n).padStart(2, '0');
+    const entry = {
+      id: `${now}-${this.transcriptHistory.length + 1}`,
+      timestamp: now,
+      isoTime: `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`,
+      text: match.raw,
+      command: match.command,
+      category: this.classifyCommand(match.command),
+      mentionedWeapon: match.mentionedWeapon
+    };
+    this.transcriptHistory.push(entry);
+    if (this.transcriptHistory.length > 250) {
+      this.transcriptHistory.shift();
+    }
+
     this.log(`🗣️ Polisen: <i>"${match.raw}"</i>`);
+
+    if (typeof this.onTranscript === 'function') {
+      this.onTranscript(entry);
+    }
 
     if (match.command && typeof this.onCommand === 'function') {
       this.onCommand(match.command, match.raw, { mentionedWeapon: match.mentionedWeapon });

@@ -6,6 +6,12 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { buildTaser7WeaponModel, renderTaser7CIDCanvas } from './taser7-model.js?v=14';
+
+if (typeof window !== 'undefined') {
+  window.buildTaser7WeaponModel = buildTaser7WeaponModel;
+  window.renderTaser7CIDCanvas = renderTaser7CIDCanvas;
+}
 
 export class TaserScene {
   constructor(containerEl, options = {}) {
@@ -54,13 +60,43 @@ export class TaserScene {
     this.armOverrideWeight = 0.0; // 0.0 = pure walk/idle animation, 1.0 = full attack posture
     this.proceduralTime = 0.0;
     this.cachedBones = {
+      pelvis: null,
+      spine: null,
+      neck: null,
+      head: null,
       rUpperArm: null,
       rForearm: null,
       rHand: null,
       lUpperArm: null,
       lForearm: null,
-      lHand: null
+      lHand: null,
+      lThigh: null,
+      lCalf: null,
+      lFoot: null,
+      rThigh: null,
+      rCalf: null,
+      rFoot: null,
+      fingers: []
     };
+
+    // Verbal Compliance Posture State (prone, kneeling, hands behind back / up, crossed legs, head left/right)
+    this.compliancePose = {
+      body: 'standing',   // 'standing' | 'kneeling' | 'prone'
+      hands: 'neutral',   // 'neutral' | 'behind_back' | 'up'
+      legs: 'neutral',    // 'neutral' | 'crossed'
+      headLook: 'center'  // 'center' | 'right' | 'left'
+    };
+    this._complianceWeights = {
+      prone: 0,
+      kneel: 0,
+      handsBack: 0,
+      handsUp: 0,
+      legsCrossed: 0,
+      headYaw: 0
+    };
+    this._proneFromSupine = false;
+    this._returningToStand = false;
+    this._complianceYaw = 0;
 
     this.isSoftwareGl = false;
     this.raycaster = new THREE.Raycaster();
@@ -74,6 +110,10 @@ export class TaserScene {
     this._qBase = new THREE.Quaternion();
     this._qTarget = new THREE.Quaternion();
     this._qDelta = new THREE.Quaternion();
+    this._qChar = new THREE.Quaternion();
+    this._qChar2 = new THREE.Quaternion();
+    this._qParent = new THREE.Quaternion();
+    this._qBodyTarget = new THREE.Quaternion();
     this._euler = new THREE.Euler();
 
     this._wireOrigin = new THREE.Vector3();
@@ -1468,45 +1508,126 @@ export class TaserScene {
 
   cacheBones(root) {
     this.cachedBones = {
+      pelvis: null,
+      spine: null,
+      neck: null,
+      head: null,
       rUpperArm: null,
       rForearm: null,
       rHand: null,
       lUpperArm: null,
       lForearm: null,
       lHand: null,
+      lThigh: null,
+      lCalf: null,
+      lFoot: null,
+      rThigh: null,
+      rCalf: null,
+      rFoot: null,
       fingers: []
+    };
+
+    if (this.taserGroup) {
+      this.taserGroup.updateMatrixWorld(true);
+    } else {
+      root.updateMatrixWorld(true);
+    }
+
+    const rootWorldQInv = new THREE.Quaternion();
+    if (this.taserGroup) {
+      this.taserGroup.getWorldQuaternion(rootWorldQInv).invert();
+    } else {
+      root.getWorldQuaternion(rootWorldQInv).invert();
+    }
+
+    const storeBoneRest = (bone) => {
+      bone.userData.restQuaternion = bone.quaternion.clone();
+      bone.userData.restPosition = bone.position.clone();
+      const parentWorldQ = new THREE.Quaternion();
+      if (bone.parent) {
+        bone.parent.getWorldQuaternion(parentWorldQ);
+      }
+      const parentInChar = rootWorldQInv.clone().multiply(parentWorldQ);
+      bone.userData.parentCharQuat = parentInChar;
+      bone.userData.parentCharQuatInv = parentInChar.clone().invert();
     };
 
     root.traverse((c) => {
       const rawName = c.name || '';
       const name = rawName.replace(/\s+/g, '_');
 
+      // Core torso & head chain
+      if (!this.cachedBones.pelvis && (name === 'mixamorigHips' || name.includes('Pelvis') || name === 'Hips')) {
+        this.cachedBones.pelvis = c;
+        storeBoneRest(c);
+      }
+      if (!this.cachedBones.spine && (name === 'mixamorigSpine' || /^Bip001_Spine_/.test(name) || name === 'Spine')) {
+        this.cachedBones.spine = c;
+        storeBoneRest(c);
+      }
+      if (!this.cachedBones.neck && (name === 'mixamorigNeck' || name.includes('Neck'))) {
+        this.cachedBones.neck = c;
+        storeBoneRest(c);
+      }
+      if (!this.cachedBones.head && (name === 'mixamorigHead' || (name.includes('Head') && !/Nub|End/i.test(name)))) {
+        this.cachedBones.head = c;
+        storeBoneRest(c);
+      }
+
       // Right arm chain (supports Mixamo, UE Biped, and Generic rigs)
       if (!this.cachedBones.rUpperArm && (name === 'mixamorigRightArm' || name.includes('R_UpperArm') || name === 'RightArm')) {
         this.cachedBones.rUpperArm = c;
-        c.userData.restQuaternion = c.quaternion.clone();
+        storeBoneRest(c);
       }
       if (!this.cachedBones.rForearm && (name === 'mixamorigRightForeArm' || name.includes('R_Forearm') || name === 'RightForeArm')) {
         this.cachedBones.rForearm = c;
-        c.userData.restQuaternion = c.quaternion.clone();
+        storeBoneRest(c);
       }
       if (!this.cachedBones.rHand && (name === 'mixamorigRightHand' || name.includes('R_Hand') || name === 'RightHand')) {
         this.cachedBones.rHand = c;
-        c.userData.restQuaternion = c.quaternion.clone();
+        storeBoneRest(c);
       }
 
       // Left arm chain
       if (!this.cachedBones.lUpperArm && (name === 'mixamorigLeftArm' || name.includes('L_UpperArm') || name === 'LeftArm')) {
         this.cachedBones.lUpperArm = c;
-        c.userData.restQuaternion = c.quaternion.clone();
+        storeBoneRest(c);
       }
       if (!this.cachedBones.lForearm && (name === 'mixamorigLeftForeArm' || name.includes('L_Forearm') || name === 'LeftForeArm')) {
         this.cachedBones.lForearm = c;
-        c.userData.restQuaternion = c.quaternion.clone();
+        storeBoneRest(c);
       }
       if (!this.cachedBones.lHand && (name === 'mixamorigLeftHand' || name.includes('L_Hand') || name === 'LeftHand')) {
         this.cachedBones.lHand = c;
-        c.userData.restQuaternion = c.quaternion.clone();
+        storeBoneRest(c);
+      }
+
+      // Left leg chain
+      if (!this.cachedBones.lThigh && (name === 'mixamorigLeftUpLeg' || name.includes('L_Thigh') || name === 'LeftUpLeg')) {
+        this.cachedBones.lThigh = c;
+        storeBoneRest(c);
+      }
+      if (!this.cachedBones.lCalf && (name === 'mixamorigLeftLeg' || name.includes('L_Calf') || name === 'LeftLeg')) {
+        this.cachedBones.lCalf = c;
+        storeBoneRest(c);
+      }
+      if (!this.cachedBones.lFoot && (name === 'mixamorigLeftFoot' || name.includes('L_Foot') || name === 'LeftFoot')) {
+        this.cachedBones.lFoot = c;
+        storeBoneRest(c);
+      }
+
+      // Right leg chain
+      if (!this.cachedBones.rThigh && (name === 'mixamorigRightUpLeg' || name.includes('R_Thigh') || name === 'RightUpLeg')) {
+        this.cachedBones.rThigh = c;
+        storeBoneRest(c);
+      }
+      if (!this.cachedBones.rCalf && (name === 'mixamorigRightLeg' || name.includes('R_Calf') || name === 'RightLeg')) {
+        this.cachedBones.rCalf = c;
+        storeBoneRest(c);
+      }
+      if (!this.cachedBones.rFoot && (name === 'mixamorigRightFoot' || name.includes('R_Foot') || name === 'RightFoot')) {
+        this.cachedBones.rFoot = c;
+        storeBoneRest(c);
       }
 
       // Finger bones for tight clenched fists
@@ -1516,13 +1637,394 @@ export class TaserScene {
       }
     });
 
-    console.log('[TaserScene] Cached arm bones for procedural manipulation:', {
+    console.log('[TaserScene] Cached skeletal bones for procedural & compliance manipulation:', {
+      head: this.cachedBones.head?.name,
+      neck: this.cachedBones.neck?.name,
       rUpperArm: this.cachedBones.rUpperArm?.name,
-      rForearm: this.cachedBones.rForearm?.name,
       lUpperArm: this.cachedBones.lUpperArm?.name,
-      lForearm: this.cachedBones.lForearm?.name,
+      lThigh: this.cachedBones.lThigh?.name,
+      rThigh: this.cachedBones.rThigh?.name,
       fingersCount: this.cachedBones.fingers.length
     });
+  }
+
+  /**
+   * Set verbal compliance posture directives independently so commands compose naturally:
+   * e.g. "Lägg dig på mage" -> "Händerna på ryggen" -> "Korsa benen" -> "Titta åt höger/vänster".
+   */
+  setCompliancePose(partial = {}) {
+    if (!this.compliancePose) {
+      this.compliancePose = { body: 'standing', hands: 'neutral', legs: 'neutral', headLook: 'center' };
+    }
+
+    const prevBody = this.compliancePose.body;
+    if (partial.body) this.compliancePose.body = partial.body;
+    if (partial.hands) this.compliancePose.hands = partial.hands;
+    if (partial.legs) this.compliancePose.legs = partial.legs;
+    if (partial.headLook) this.compliancePose.headLook = partial.headLook;
+
+    if (partial.body === 'prone') {
+      const wasSupine = (this.isTased || (this.taserGroup && this.taserGroup.rotation.x < -0.5)) && prevBody !== 'prone';
+      this._proneFromSupine = wasSupine;
+      this._returningToStand = false;
+      this.isTased = false;
+      this.figureFallen = true;
+      this.armOverrideWeight = 0;
+      this.updateWeaponVisibility(false);
+
+      if (this.taserGroup) {
+        this._complianceYaw = this.taserGroup.rotation.y || 0;
+        if (!this.taserGroup.userData.preFallPos) {
+          this.taserGroup.userData.preFallPos = this.taserGroup.position.clone();
+        } else if (prevBody === 'standing' && !wasSupine) {
+          this.taserGroup.userData.preFallPos.copy(this.taserGroup.position);
+        }
+      }
+      if (this.mixer) {
+        this.mixer.timeScale = 0.0;
+      }
+    } else if (partial.body === 'kneeling') {
+      this._proneFromSupine = false;
+      this._returningToStand = false;
+      this.isTased = false;
+      this.figureFallen = false;
+      this.armOverrideWeight = 0;
+      this.updateWeaponVisibility(false);
+      if (this.taserGroup) {
+        this._complianceYaw = this.taserGroup.rotation.y || 0;
+        if (!this.taserGroup.userData.preFallPos) {
+          this.taserGroup.userData.preFallPos = this.taserGroup.position.clone();
+        } else if (prevBody === 'standing') {
+          this.taserGroup.userData.preFallPos.copy(this.taserGroup.position);
+        }
+      }
+      if (this.mixer) {
+        this.mixer.timeScale = 1.0;
+      }
+      this.setAnimation('Idle', 0.3);
+    } else if (partial.body === 'standing') {
+      this._proneFromSupine = false;
+      this._returningToStand = prevBody !== 'standing' || this.figureFallen;
+      this.isTased = false;
+      this.figureFallen = false;
+      if (this.mixer) {
+        this.mixer.timeScale = 1.0;
+      }
+      this.setAnimation('Idle', 0.35);
+    }
+
+    // If the suspect was lying supine after NMI and receives a limb/head command, keep their pose responsive
+    if (this.isTased && (partial.hands || partial.legs || partial.headLook)) {
+      this.isTased = false;
+    }
+
+    return { ...this.compliancePose };
+  }
+
+  /**
+   * Apply a rig-independent character-space rotation (char axes: +X = left, +Y = up, +Z = forward)
+   * onto a bone relative to `baseQuat`, blended by `weight`.
+   */
+  _blendCharSpaceRotation(bone, baseQuat, charQuat, weight) {
+    if (!bone || !baseQuat || weight <= 0.001) return;
+    const pInv = bone.userData.parentCharQuatInv;
+    const pFwd = bone.userData.parentCharQuat;
+    if (!pInv || !pFwd) return;
+    // qParent = pInv * charQuat * pFwd  =>  qTarget = qParent * baseQuat
+    this._qParent.copy(pInv).multiply(charQuat).multiply(pFwd);
+    this._qTarget.copy(this._qParent).multiply(baseQuat);
+    bone.quaternion.slerp(this._qTarget, Math.min(1.0, weight));
+  }
+
+  updateCompliancePosture(delta) {
+    if (!this.show3DModel || !this.taserGroup || this.isTased) return;
+    const dt = Math.min(Math.max(delta || 0.016, 0.001), 0.05);
+    const pose = this.compliancePose;
+    const w = this._complianceWeights;
+
+    const targetProne = pose.body === 'prone' ? 1.0 : 0.0;
+    const targetKneel = pose.body === 'kneeling' ? 1.0 : 0.0;
+    const targetHandsBack = pose.hands === 'behind_back' ? 1.0 : 0.0;
+    const targetHandsUp = pose.hands === 'up' ? 1.0 : 0.0;
+    const targetLegsCrossed = pose.legs === 'crossed' ? 1.0 : 0.0;
+    const targetHeadYaw = pose.headLook === 'right' ? -1.0 : (pose.headLook === 'left' ? 1.0 : 0.0);
+
+    w.prone = THREE.MathUtils.damp(w.prone, targetProne, 5.0, dt);
+    w.kneel = THREE.MathUtils.damp(w.kneel, targetKneel, 5.5, dt);
+    w.handsBack = THREE.MathUtils.damp(w.handsBack, targetHandsBack, 6.0, dt);
+    w.handsUp = THREE.MathUtils.damp(w.handsUp, targetHandsUp, 6.0, dt);
+    w.legsCrossed = THREE.MathUtils.damp(w.legsCrossed, targetLegsCrossed, 5.5, dt);
+    w.headYaw = THREE.MathUtils.damp(w.headYaw, targetHeadYaw, 7.0, dt);
+
+    const anyActive = (
+      w.prone > 0.002 ||
+      w.kneel > 0.002 ||
+      w.handsBack > 0.002 ||
+      w.handsUp > 0.002 ||
+      w.legsCrossed > 0.002 ||
+      Math.abs(w.headYaw) > 0.002 ||
+      this._returningToStand
+    );
+    if (!anyActive) return;
+
+    const basePos = this.taserGroup.userData.preFallPos || this.taserGroup.userData.startPos || this._v2.set(0, 0, 0);
+    const yaw = this._complianceYaw || 0;
+    const bodyLerp = Math.min(1.0, dt * 5.2);
+
+    // 1. WHOLE-BODY TRANSFORM: Prone face-down on stomach / Kneeling / Standing return
+    if (pose.body === 'prone') {
+      const frontOffset = Math.max(0.14, (this.mannequinBackOffset || 0.18) * 0.88);
+      this._qBodyTarget.setFromAxisAngle(this._v1.set(0, 1, 0), yaw);
+      if (this._proneFromSupine) {
+        // Smooth sideways roll from supine onto stomach (head stays away, face turns down to floor)
+        this._qDelta.setFromAxisAngle(this._v1.set(1, 0, 0), -Math.PI / 2);
+        this._qBodyTarget.multiply(this._qDelta);
+        this._qDelta.setFromAxisAngle(this._v1.set(0, 1, 0), Math.PI);
+        this._qBodyTarget.multiply(this._qDelta);
+        this.taserGroup.position.x = THREE.MathUtils.damp(this.taserGroup.position.x, basePos.x - Math.sin(yaw) * 0.12, 5.2, dt);
+        this.taserGroup.position.z = THREE.MathUtils.damp(this.taserGroup.position.z, basePos.z - Math.cos(yaw) * 0.12, 5.2, dt);
+      } else {
+        // Smoothly lay forward flat onto stomach (face-down, back visible upward)
+        this._qDelta.setFromAxisAngle(this._v1.set(1, 0, 0), Math.PI / 2);
+        this._qBodyTarget.multiply(this._qDelta);
+        this.taserGroup.position.x = THREE.MathUtils.damp(this.taserGroup.position.x, basePos.x + Math.sin(yaw) * 0.08, 5.2, dt);
+        this.taserGroup.position.z = THREE.MathUtils.damp(this.taserGroup.position.z, basePos.z + Math.cos(yaw) * 0.08, 5.2, dt);
+      }
+      this.taserGroup.quaternion.slerp(this._qBodyTarget, bodyLerp);
+      this.taserGroup.position.y = THREE.MathUtils.damp(this.taserGroup.position.y, basePos.y + frontOffset, 5.2, dt);
+    } else if (pose.body === 'kneeling') {
+      this._qBodyTarget.setFromAxisAngle(this._v1.set(0, 1, 0), yaw);
+      this.taserGroup.quaternion.slerp(this._qBodyTarget, bodyLerp);
+      this.taserGroup.position.y = THREE.MathUtils.damp(this.taserGroup.position.y, basePos.y - 0.36, 5.5, dt);
+    } else if (this._returningToStand) {
+      this._qBodyTarget.setFromAxisAngle(this._v1.set(0, 1, 0), yaw);
+      this.taserGroup.quaternion.slerp(this._qBodyTarget, bodyLerp);
+      this.taserGroup.position.x = THREE.MathUtils.damp(this.taserGroup.position.x, basePos.x, 5.5, dt);
+      this.taserGroup.position.y = THREE.MathUtils.damp(this.taserGroup.position.y, basePos.y, 5.5, dt);
+      this.taserGroup.position.z = THREE.MathUtils.damp(this.taserGroup.position.z, basePos.z, 5.5, dt);
+      if (this.taserGroup.quaternion.angleTo(this._qBodyTarget) < 0.02 && Math.abs(this.taserGroup.position.y - basePos.y) < 0.01) {
+        this.taserGroup.quaternion.copy(this._qBodyTarget);
+        this.taserGroup.position.copy(basePos);
+        this._returningToStand = false;
+      }
+    }
+
+    // 2. SKELETAL BONE COMPLIANCE POSES (works identically on UE Biped & Mixamo rigs)
+    const bones = this.cachedBones;
+    if (!bones || (!bones.rUpperArm && !bones.head && !bones.lThigh)) return;
+
+    const isMixamo = ((bones.rUpperArm && bones.rUpperArm.name) || '').toLowerCase().includes('mixamo');
+    const isProne = w.prone > 0.25;
+
+    // When prone (mixer paused), reset bones gently toward neutral hanging pose before applying compliance layers
+    if (pose.body === 'prone') {
+      const relaxSpeed = Math.min(1.0, dt * 6.5);
+      const resetList = [bones.head, bones.neck, bones.lThigh, bones.rThigh, bones.lCalf, bones.rCalf, bones.lFoot, bones.rFoot];
+      for (let i = 0; i < resetList.length; i++) {
+        const b = resetList[i];
+        if (b && b.userData.restQuaternion) {
+          b.quaternion.slerp(b.userData.restQuaternion, relaxSpeed);
+        }
+      }
+      // Neutral prone arms relaxed beside body (if neither handsBack nor handsUp is active)
+      if (w.handsBack < 0.05 && w.handsUp < 0.05) {
+        if (bones.rUpperArm && bones.rUpperArm.userData.restQuaternion) {
+          if (isMixamo) {
+            bones.rUpperArm.quaternion.slerp(bones.rUpperArm.userData.restQuaternion, relaxSpeed);
+          } else {
+            this._euler.set(-0.22, -0.58, 0.04, 'XYZ');
+            this._qDelta.setFromEuler(this._euler);
+            this._qTarget.copy(bones.rUpperArm.userData.restQuaternion).multiply(this._qDelta);
+            bones.rUpperArm.quaternion.slerp(this._qTarget, relaxSpeed);
+          }
+        }
+        if (bones.lUpperArm && bones.lUpperArm.userData.restQuaternion) {
+          if (isMixamo) {
+            bones.lUpperArm.quaternion.slerp(bones.lUpperArm.userData.restQuaternion, relaxSpeed);
+          } else {
+            this._euler.set(0.22, 0.58, 0.04, 'XYZ');
+            this._qDelta.setFromEuler(this._euler);
+            this._qTarget.copy(bones.lUpperArm.userData.restQuaternion).multiply(this._qDelta);
+            bones.lUpperArm.quaternion.slerp(this._qTarget, relaxSpeed);
+          }
+        }
+        if (bones.rForearm && bones.rForearm.userData.restQuaternion) {
+          bones.rForearm.quaternion.slerp(bones.rForearm.userData.restQuaternion, relaxSpeed);
+        }
+        if (bones.lForearm && bones.lForearm.userData.restQuaternion) {
+          bones.lForearm.quaternion.slerp(bones.lForearm.userData.restQuaternion, relaxSpeed);
+        }
+      }
+    }
+
+    // 2A. HEAD & NECK TURN ("Titta åt höger" / "Titta åt vänster")
+    const effectiveHeadYaw = Math.abs(w.headYaw) > 0.01
+      ? w.headYaw * 1.08
+      : (isProne ? 0.52 * w.prone : 0);
+    const proneHeadLift = isProne ? -0.22 * w.prone : 0;
+
+    if (Math.abs(effectiveHeadYaw) > 0.005 || Math.abs(proneHeadLift) > 0.005) {
+      if (bones.neck && bones.neck.userData.restQuaternion) {
+        this._qChar.setFromAxisAngle(this._v1.set(0, 1, 0), effectiveHeadYaw * 0.30);
+        if (Math.abs(proneHeadLift) > 0.005) {
+          this._qChar2.setFromAxisAngle(this._v1.set(1, 0, 0), proneHeadLift * 0.5);
+          this._qChar.multiply(this._qChar2);
+        }
+        this._blendCharSpaceRotation(bones.neck, bones.neck.userData.restQuaternion, this._qChar, 0.92);
+      }
+      if (bones.head && bones.head.userData.restQuaternion) {
+        this._qChar.setFromAxisAngle(this._v1.set(0, 1, 0), effectiveHeadYaw * 0.72);
+        if (Math.abs(proneHeadLift) > 0.005) {
+          this._qChar2.setFromAxisAngle(this._v1.set(1, 0, 0), proneHeadLift * 0.6);
+          this._qChar.multiply(this._qChar2);
+        }
+        this._blendCharSpaceRotation(bones.head, bones.head.userData.restQuaternion, this._qChar, 0.95);
+      }
+    }
+
+    // Helper: compute hanging-by-sides upper arm base quaternion (so character-space arm deltas start from clean -Y)
+    const getHangingArmBase = (bone, side) => {
+      const restQ = bone.userData.restQuaternion || bone.quaternion;
+      if (isMixamo) {
+        return this._qBase.copy(restQ);
+      }
+      this._euler.set(side === 'R' ? -0.22 : 0.22, side === 'R' ? -0.58 : 0.58, 0.04, 'XYZ');
+      this._qDelta.setFromEuler(this._euler);
+      return this._qBase.copy(restQ).multiply(this._qDelta);
+    };
+
+    // 2B. HANDS BEHIND BACK ("Händerna på ryggen")
+    if (w.handsBack > 0.005) {
+      const hb = w.handsBack;
+      if (bones.rUpperArm && bones.rUpperArm.userData.restQuaternion) {
+        const baseR = getHangingArmBase(bones.rUpperArm, 'R');
+        // Pull arm back behind torso (+X), adduct slightly (+Z), internal shoulder rotation (+Y)
+        this._euler.set(0.62, 1.15, 0.20, 'YXZ');
+        this._qChar.setFromEuler(this._euler);
+        this._blendCharSpaceRotation(bones.rUpperArm, baseR, this._qChar, hb);
+      }
+      if (bones.lUpperArm && bones.lUpperArm.userData.restQuaternion) {
+        const baseL = getHangingArmBase(bones.lUpperArm, 'L');
+        this._euler.set(0.62, -1.15, -0.20, 'YXZ');
+        this._qChar.setFromEuler(this._euler);
+        this._blendCharSpaceRotation(bones.lUpperArm, baseL, this._qChar, hb);
+      }
+      // Elbow flexion folds both forearms cleanly across the small of the back
+      if (bones.rForearm && bones.rForearm.userData.restQuaternion) {
+        this._euler.set(0, isMixamo ? 1.42 : 0, isMixamo ? 0 : -1.42, 'XYZ');
+        this._qDelta.setFromEuler(this._euler);
+        this._qTarget.copy(bones.rForearm.userData.restQuaternion).multiply(this._qDelta);
+        bones.rForearm.quaternion.slerp(this._qTarget, hb);
+      }
+      if (bones.lForearm && bones.lForearm.userData.restQuaternion) {
+        this._euler.set(0, isMixamo ? -1.42 : 0, isMixamo ? 0 : -1.42, 'XYZ');
+        this._qDelta.setFromEuler(this._euler);
+        this._qTarget.copy(bones.lForearm.userData.restQuaternion).multiply(this._qDelta);
+        bones.lForearm.quaternion.slerp(this._qTarget, hb);
+      }
+    }
+
+    // 2C. HANDS UP ("Händerna upp")
+    if (w.handsUp > 0.005) {
+      const hu = w.handsUp;
+      if (bones.rUpperArm && bones.rUpperArm.userData.restQuaternion) {
+        const baseR = getHangingArmBase(bones.rUpperArm, 'R');
+        this._euler.set(-0.35, 0.25, -2.28, 'ZXY');
+        this._qChar.setFromEuler(this._euler);
+        this._blendCharSpaceRotation(bones.rUpperArm, baseR, this._qChar, hu);
+      }
+      if (bones.lUpperArm && bones.lUpperArm.userData.restQuaternion) {
+        const baseL = getHangingArmBase(bones.lUpperArm, 'L');
+        this._euler.set(-0.35, -0.25, 2.28, 'ZXY');
+        this._qChar.setFromEuler(this._euler);
+        this._blendCharSpaceRotation(bones.lUpperArm, baseL, this._qChar, hu);
+      }
+      if (bones.rForearm && bones.rForearm.userData.restQuaternion) {
+        this._euler.set(0, isMixamo ? 0.58 : 0, isMixamo ? 0 : -0.58, 'XYZ');
+        this._qDelta.setFromEuler(this._euler);
+        this._qTarget.copy(bones.rForearm.userData.restQuaternion).multiply(this._qDelta);
+        bones.rForearm.quaternion.slerp(this._qTarget, hu);
+      }
+      if (bones.lForearm && bones.lForearm.userData.restQuaternion) {
+        this._euler.set(0, isMixamo ? -0.58 : 0, isMixamo ? 0 : -0.58, 'XYZ');
+        this._qDelta.setFromEuler(this._euler);
+        this._qTarget.copy(bones.lForearm.userData.restQuaternion).multiply(this._qDelta);
+        bones.lForearm.quaternion.slerp(this._qTarget, hu);
+      }
+    }
+
+    // 2D. CROSSED LEGS ("Korsa benen")
+    if (w.legsCrossed > 0.005) {
+      const lc = w.legsCrossed;
+      if (isProne) {
+        // Prone police arrest leg-cross: knees bent up, left ankle/shin crossed clearly over right ankle
+        if (bones.rThigh && bones.rThigh.userData.restQuaternion) {
+          this._euler.set(0.06, 0.0, 0.16, 'XYZ');
+          this._qChar.setFromEuler(this._euler);
+          this._blendCharSpaceRotation(bones.rThigh, bones.rThigh.userData.restQuaternion, this._qChar, lc);
+        }
+        if (bones.rCalf && bones.rCalf.userData.restQuaternion) {
+          this._euler.set(0.86, 0.0, 0.08, 'XYZ');
+          this._qChar.setFromEuler(this._euler);
+          this._blendCharSpaceRotation(bones.rCalf, bones.rCalf.userData.restQuaternion, this._qChar, lc);
+        }
+        if (bones.lThigh && bones.lThigh.userData.restQuaternion) {
+          this._euler.set(0.14, 0.0, -0.24, 'XYZ');
+          this._qChar.setFromEuler(this._euler);
+          this._blendCharSpaceRotation(bones.lThigh, bones.lThigh.userData.restQuaternion, this._qChar, lc);
+        }
+        if (bones.lCalf && bones.lCalf.userData.restQuaternion) {
+          this._euler.set(1.18, 0.0, -0.18, 'XYZ');
+          this._qChar.setFromEuler(this._euler);
+          this._blendCharSpaceRotation(bones.lCalf, bones.lCalf.userData.restQuaternion, this._qChar, lc);
+        }
+      } else {
+        // Upright crossed ankles/legs
+        if (bones.rThigh && bones.rThigh.userData.restQuaternion) {
+          this._euler.set(0.08, 0.0, 0.12, 'XYZ');
+          this._qChar.setFromEuler(this._euler);
+          this._blendCharSpaceRotation(bones.rThigh, bones.rThigh.userData.restQuaternion, this._qChar, lc);
+        }
+        if (bones.rCalf && bones.rCalf.userData.restQuaternion) {
+          this._euler.set(0.12, 0.0, 0.0, 'XYZ');
+          this._qChar.setFromEuler(this._euler);
+          this._blendCharSpaceRotation(bones.rCalf, bones.rCalf.userData.restQuaternion, this._qChar, lc);
+        }
+        if (bones.lThigh && bones.lThigh.userData.restQuaternion) {
+          this._euler.set(-0.20, 0.0, -0.26, 'XYZ');
+          this._qChar.setFromEuler(this._euler);
+          this._blendCharSpaceRotation(bones.lThigh, bones.lThigh.userData.restQuaternion, this._qChar, lc);
+        }
+        if (bones.lCalf && bones.lCalf.userData.restQuaternion) {
+          this._euler.set(0.32, 0.0, -0.06, 'XYZ');
+          this._qChar.setFromEuler(this._euler);
+          this._blendCharSpaceRotation(bones.lCalf, bones.lCalf.userData.restQuaternion, this._qChar, lc);
+        }
+      }
+    } else if (w.kneel > 0.005) {
+      // 2E. KNEELING ("Ner på knä")
+      const kn = w.kneel;
+      if (bones.lThigh && bones.lThigh.userData.restQuaternion) {
+        this._euler.set(-0.14, 0.0, -0.06, 'XYZ');
+        this._qChar.setFromEuler(this._euler);
+        this._blendCharSpaceRotation(bones.lThigh, bones.lThigh.userData.restQuaternion, this._qChar, kn);
+      }
+      if (bones.rThigh && bones.rThigh.userData.restQuaternion) {
+        this._euler.set(-0.14, 0.0, 0.06, 'XYZ');
+        this._qChar.setFromEuler(this._euler);
+        this._blendCharSpaceRotation(bones.rThigh, bones.rThigh.userData.restQuaternion, this._qChar, kn);
+      }
+      if (bones.lCalf && bones.lCalf.userData.restQuaternion) {
+        this._euler.set(1.48, 0.0, 0.0, 'XYZ');
+        this._qChar.setFromEuler(this._euler);
+        this._blendCharSpaceRotation(bones.lCalf, bones.lCalf.userData.restQuaternion, this._qChar, kn);
+      }
+      if (bones.rCalf && bones.rCalf.userData.restQuaternion) {
+        this._euler.set(1.48, 0.0, 0.0, 'XYZ');
+        this._qChar.setFromEuler(this._euler);
+        this._blendCharSpaceRotation(bones.rCalf, bones.rCalf.userData.restQuaternion, this._qChar, kn);
+      }
+    }
   }
 
   applyProceduralArmPoses(delta, scenarioState = {}) {
@@ -1722,6 +2224,12 @@ export class TaserScene {
       // but BEFORE scene rendering, safely blending the arms into attack poses
       // while lower body walking/stride continues uninterrupted!
       this.applyProceduralArmPoses(delta, scenarioState);
+
+      // 3. Verbal compliance postures (hands behind back / up, crossed legs, kneeling, head look right/left)
+      this.updateCompliancePosture(delta);
+    } else if (this.figureFallen && !this.isTased && this.show3DModel) {
+      // Prone / ground compliance animations (lay on stomach, hands behind back, crossed legs, head turns)
+      this.updateCompliancePosture(delta);
     } else if (!this.mixer && !this.figureFallen && this.show3DModel && this.dummyBody && this.dummyBody.visible) {
       // Fallback procedural mannequin attack feedback if GLB has not loaded
       const isScenarioActive = !!scenarioState.isScenarioActive;
@@ -1735,13 +2243,20 @@ export class TaserScene {
         this.dummyBody.position.y = 0;
         this.dummyBody.rotation.z = 0;
       }
+      this.updateCompliancePosture(delta);
     }
     if (this.contactShadow && this.taserGroup && this.trainingRangeGroup && this.trainingRangeGroup.visible) {
-      const yaw = this.taserGroup.rotation.y || 0;
-      const fallFrac = Math.min(1.0, Math.abs(this.taserGroup.rotation.x || 0) / (Math.PI / 2));
-      const lieCenterShift = fallFrac * 0.85;
-      this.contactShadow.position.x = this.taserGroup.position.x - Math.sin(yaw) * lieCenterShift;
-      this.contactShadow.position.z = this.taserGroup.position.z - Math.cos(yaw) * lieCenterShift;
+      const yaw = (this.compliancePose && this.compliancePose.body !== 'standing')
+        ? (this._complianceYaw || 0)
+        : (this.taserGroup.rotation.y || 0);
+      const fallFrac = Math.max(
+        this._complianceWeights ? this._complianceWeights.prone : 0,
+        Math.min(1.0, Math.abs(this.taserGroup.rotation.x || 0) / (Math.PI / 2))
+      );
+      const lieDir = (this.compliancePose && this.compliancePose.body === 'prone' && !this._proneFromSupine) ? 1 : -1;
+      const lieCenterShift = fallFrac * 0.85 * lieDir;
+      this.contactShadow.position.x = this.taserGroup.position.x + Math.sin(yaw) * lieCenterShift;
+      this.contactShadow.position.z = this.taserGroup.position.z + Math.cos(yaw) * lieCenterShift;
       this.contactShadow.position.y = (Number.isFinite(this.taserGroup.position.y) ? this.taserGroup.position.y : 0) + 0.006;
       this.contactShadow.rotation.set(-Math.PI / 2, 0, yaw);
       this.contactShadow.scale.set(1.0, 1.0 + fallFrac * 1.15, 1.0);
@@ -2440,6 +2955,11 @@ export class TaserScene {
     this.groundImpactDone = false;
     this.fallVelocity = 0.0;
     this.armOverrideWeight = 0;
+    this.compliancePose = { body: 'standing', hands: 'neutral', legs: 'neutral', headLook: 'center' };
+    this._complianceWeights = { prone: 0, kneel: 0, handsBack: 0, handsUp: 0, legsCrossed: 0, headYaw: 0 };
+    this._proneFromSupine = false;
+    this._returningToStand = false;
+    this._complianceYaw = 0;
     this.updateWeaponVisibility(false);
 
     if (this.taserGroup) {
@@ -2462,19 +2982,14 @@ export class TaserScene {
       this.mixer.timeScale = 1.0;
     }
 
-    // Reset arm bones explicitly to cached rest quaternions
+    // Reset all cached bones explicitly to cached rest quaternions
     if (this.cachedBones) {
-      if (this.cachedBones.rUpperArm && this.cachedBones.rUpperArm.userData.restQuaternion) {
-        this.cachedBones.rUpperArm.quaternion.copy(this.cachedBones.rUpperArm.userData.restQuaternion);
-      }
-      if (this.cachedBones.rForearm && this.cachedBones.rForearm.userData.restQuaternion) {
-        this.cachedBones.rForearm.quaternion.copy(this.cachedBones.rForearm.userData.restQuaternion);
-      }
-      if (this.cachedBones.lUpperArm && this.cachedBones.lUpperArm.userData.restQuaternion) {
-        this.cachedBones.lUpperArm.quaternion.copy(this.cachedBones.lUpperArm.userData.restQuaternion);
-      }
-      if (this.cachedBones.lForearm && this.cachedBones.lForearm.userData.restQuaternion) {
-        this.cachedBones.lForearm.quaternion.copy(this.cachedBones.lForearm.userData.restQuaternion);
+      const boneKeys = ['pelvis', 'spine', 'neck', 'head', 'rUpperArm', 'rForearm', 'rHand', 'lUpperArm', 'lForearm', 'lHand', 'lThigh', 'lCalf', 'lFoot', 'rThigh', 'rCalf', 'rFoot'];
+      for (let i = 0; i < boneKeys.length; i++) {
+        const b = this.cachedBones[boneKeys[i]];
+        if (b && b.userData.restQuaternion) {
+          b.quaternion.copy(b.userData.restQuaternion);
+        }
       }
     }
 
@@ -3411,10 +3926,6 @@ export class TaserScene {
   }
 
   setupFPSWeaponViewmodel() {
-    this.fpsWeaponGroup = new THREE.Group();
-    this.fpsWeaponGroup.name = 'FPS_Taser7_Viewmodel';
-    this.fpsWeaponGroup.frustumCulled = false;
-
     // Kinematics state (smooth spring/damping — zero snapping)
     this._fpsBobPhase = 0;
     this._fpsRecoil = 0;
@@ -3424,151 +3935,22 @@ export class TaserScene {
     this._fpsArmedBlend = 0;
     this._fpsLastCidSig = '';
 
-    // PBR Materials with >= 0.25 roughness separation between polymer, grip rubber, steel, and optics
-    const yellowMat = new THREE.MeshStandardMaterial({ color: 0xfcbe00, roughness: 0.36, metalness: 0.08 });
-    const matteBlackMat = new THREE.MeshStandardMaterial({ color: 0x16191f, roughness: 0.72, metalness: 0.18 });
-    const gripRubberMat = new THREE.MeshStandardMaterial({ color: 0x0f1116, roughness: 0.92, metalness: 0.04 });
-    const steelMat = new THREE.MeshStandardMaterial({ color: 0xdbe2ea, roughness: 0.16, metalness: 0.94 });
-    const redDotMat = new THREE.MeshBasicMaterial({ color: 0xff2e2e });
-    const sightGreenMat = new THREE.MeshBasicMaterial({ color: 0x38ff7a });
-
-    this._fpsBay1Mat = new THREE.MeshStandardMaterial({ color: 0x181b22, roughness: 0.65, metalness: 0.15 });
-    this._fpsBay2Mat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.58, metalness: 0.22 });
-    this._fpsLedMat = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      emissive: 0xfff8e1,
-      emissiveIntensity: 0.0,
-      roughness: 0.12,
-      metalness: 0.1
-    });
-
-    // 1. Primary Upper Receiver / Slide (matte obsidian polymer)
-    const upperBody = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.042, 0.185), matteBlackMat);
-    upperBody.position.set(0, 0.018, -0.02);
-    this.fpsWeaponGroup.add(upperBody);
-
-    // 2. Signature Axon Safety Yellow Lower Chassis & Trigger Guard
-    const lowerChassis = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.028, 0.172), yellowMat);
-    lowerChassis.position.set(0, -0.014, -0.014);
-    this.fpsWeaponGroup.add(lowerChassis);
-
-    // 3. Ergonomic Angled Pistol Grip (Axon Yellow core + black overmolded side panels)
-    const gripGroup = new THREE.Group();
-    gripGroup.position.set(0, -0.068, 0.048);
-    gripGroup.rotation.x = 0.26;
-    const gripCore = new THREE.Mesh(new THREE.BoxGeometry(0.040, 0.098, 0.050), yellowMat);
-    gripGroup.add(gripCore);
-    const gripPanel = new THREE.Mesh(new THREE.BoxGeometry(0.043, 0.082, 0.036), gripRubberMat);
-    gripPanel.position.set(0, 0.002, 0.002);
-    gripGroup.add(gripPanel);
-
-    // 4. Removable Tactical Battery Pack at bottom of grip
-    this._fpsBatteryMesh = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.026, 0.054), matteBlackMat);
-    this._fpsBatteryMesh.position.set(0, -0.058, 0);
-    gripGroup.add(this._fpsBatteryMesh);
-    this.fpsWeaponGroup.add(gripGroup);
-
-    // 5. Dual Front Cartridge Bays (Bay 1 Left: 12° CQ Black, Bay 2 Right: 3.5° SO Gray)
-    const bayHousing = new THREE.Mesh(new THREE.BoxGeometry(0.060, 0.056, 0.044), matteBlackMat);
-    bayHousing.position.set(0, 0.004, -0.125);
-    this.fpsWeaponGroup.add(bayHousing);
-
-    this._fpsBay1Mesh = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.048, 0.036), this._fpsBay1Mat);
-    this._fpsBay1Mesh.position.set(-0.015, 0.004, -0.138);
-    this.fpsWeaponGroup.add(this._fpsBay1Mesh);
-
-    this._fpsBay2Mesh = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.048, 0.036), this._fpsBay2Mat);
-    this._fpsBay2Mesh.position.set(0.015, 0.004, -0.138);
-    this.fpsWeaponGroup.add(this._fpsBay2Mesh);
-
-    // Exakta mynningsankare på frontluckorna (Bay 1 vänster / Bay 2 höger, övre + undre pilutgång)
-    this._fpsMuzzleAnchors = {};
-    [
-      ['1_top', -0.015, 0.014, -0.158],
-      ['1_bottom', -0.015, -0.006, -0.158],
-      ['2_top', 0.015, 0.014, -0.158],
-      ['2_bottom', 0.015, -0.006, -0.158]
-    ].forEach(([key, ax, ay, az]) => {
-      const anchor = new THREE.Object3D();
-      anchor.name = `FPS_Muzzle_${key}`;
-      anchor.position.set(ax, ay, az);
-      this.fpsWeaponGroup.add(anchor);
-      this._fpsMuzzleAnchors[key] = anchor;
-    });
-
-    // 6. Metallic Front Spark Electrodes
-    const electrodeGeo = new THREE.CylinderGeometry(0.0022, 0.0022, 0.014, 8);
-    [-0.022, 0.022].forEach((ex) => {
-      const pin = new THREE.Mesh(electrodeGeo, steelMat);
-      pin.rotation.x = Math.PI / 2;
-      pin.position.set(ex, 0.022, -0.156);
-      this.fpsWeaponGroup.add(pin);
-    });
-
-    // 7. Front Tactical LED Lens Emitter
-    const ledLens = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, 0.006, 12), this._fpsLedMat);
-    ledLens.rotation.x = Math.PI / 2;
-    ledLens.position.set(0, -0.018, -0.146);
-    this.fpsWeaponGroup.add(ledLens);
-
-    // 8. Top Sight Rail & 3-Dot Fiber-Optic Sights
-    const rearLeftSight = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.008, 0.008), matteBlackMat);
-    rearLeftSight.position.set(-0.015, 0.042, 0.062);
-    this.fpsWeaponGroup.add(rearLeftSight);
-    const rearRightSight = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.008, 0.008), matteBlackMat);
-    rearRightSight.position.set(0.015, 0.042, 0.062);
-    this.fpsWeaponGroup.add(rearRightSight);
-
-    [-0.015, 0.015].forEach((sx) => {
-      const dot = new THREE.Mesh(new THREE.SphereGeometry(0.0021, 8, 8), sightGreenMat);
-      dot.position.set(sx, 0.043, 0.0665);
-      this.fpsWeaponGroup.add(dot);
-    });
-
-    const frontSight = new THREE.Mesh(new THREE.BoxGeometry(0.005, 0.010, 0.009), matteBlackMat);
-    frontSight.position.set(0, 0.043, -0.105);
-    this.fpsWeaponGroup.add(frontSight);
-    const frontDot = new THREE.Mesh(new THREE.SphereGeometry(0.0022, 8, 8), sightGreenMat);
-    frontDot.position.set(0, 0.045, -0.100);
-    this.fpsWeaponGroup.add(frontDot);
-
-    // 9. Recessed Live 3D Rear CID Screen (updates dynamically from FSM!)
-    this._fpsCidCanvas = document.createElement('canvas');
-    this._fpsCidCanvas.width = 256;
-    this._fpsCidCanvas.height = 96;
-    this._fpsCidTexture = new THREE.CanvasTexture(this._fpsCidCanvas);
-    this._fpsCidTexture.colorSpace = THREE.SRGBColorSpace;
-    const cidBezel = new THREE.Mesh(new THREE.BoxGeometry(0.046, 0.022, 0.006), gripRubberMat);
-    cidBezel.position.set(0, 0.020, 0.072);
-    this.fpsWeaponGroup.add(cidBezel);
-    const cidPlane = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.040, 0.016),
-      new THREE.MeshBasicMaterial({ map: this._fpsCidTexture, toneMapped: false })
-    );
-    cidPlane.position.set(0, 0.020, 0.0755);
-    this.fpsWeaponGroup.add(cidPlane);
-
-    // 10. Ambidextrous Safety Levers (visibly flip UP when ARMED, exposing red dot)
-    this._fpsSafetyGroup = new THREE.Group();
-    this._fpsSafetyGroup.position.set(0, -0.006, 0.056);
-    [-0.029, 0.029].forEach((sideX) => {
-      const lever = new THREE.Mesh(new THREE.BoxGeometry(0.005, 0.010, 0.024), gripRubberMat);
-      lever.position.set(sideX, 0, -0.006);
-      this._fpsSafetyGroup.add(lever);
-    });
-    this.fpsWeaponGroup.add(this._fpsSafetyGroup);
-
-    this._fpsArmedDot = new THREE.Mesh(new THREE.SphereGeometry(0.0024, 8, 8), redDotMat);
-    this._fpsArmedDot.position.set(-0.0275, -0.002, 0.062);
-    this._fpsArmedDot.visible = false;
-    this.fpsWeaponGroup.add(this._fpsArmedDot);
-
-    // 11. Ambidextrous Side ARC Switches
-    [-0.030, 0.030].forEach((sideX) => {
-      const arcSwitch = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.016, 0.016), steelMat);
-      arcSwitch.position.set(sideX, 0.008, -0.022);
-      this.fpsWeaponGroup.add(arcSwitch);
-    });
+    // Build custom sculpted 3D Axon TASER 7 (beveled yellow body, stippled ergonomic black grip,
+    // trigger guard, moving trigger, multi-barrel dual-bay smart cartridges, CID OLED & fiber sights)
+    const built = buildTaser7WeaponModel(THREE, { name: 'FPS_Taser7_Viewmodel' });
+    this.fpsWeaponGroup = built.group;
+    this._fpsBatteryMesh = built.parts.batteryMesh;
+    this._fpsSafetyGroup = built.parts.safetyGroup;
+    this._fpsArmedDot = built.parts.armedDot;
+    this._fpsLedMat = built.parts.ledMat;
+    this._fpsTriggerPivot = built.parts.triggerPivot;
+    this._fpsBay1Mesh = built.parts.bay1Mesh;
+    this._fpsBay1Mat = built.parts.bay1Mat;
+    this._fpsBay2Mesh = built.parts.bay2Mesh;
+    this._fpsBay2Mat = built.parts.bay2Mat;
+    this._fpsMuzzleAnchors = built.parts.muzzleAnchors;
+    this._fpsCidCanvas = built.parts.cidCanvas;
+    this._fpsCidTexture = built.parts.cidTexture;
 
     // Base FPS stance position (bottom-right tactical viewmodel)
     this.fpsWeaponGroup.position.set(0.135, -0.142, -0.315);
@@ -3586,92 +3968,12 @@ export class TaserScene {
 
   update3DCIDTexture(state = {}) {
     if (!this._fpsCidCanvas || !this._fpsCidTexture) return;
-    const sig = `${!!state.hasBattery}|${!!state.isSafe}|${!!state.isFunk}|${!!state.stealth}|${state.ch1}|${state.ch2}|${state.activeCh}|${state.battBars}|${state.cycleCount}|${!!state.syncing}`;
+    const sig = `${!!state.hasBattery}|${!!state.isSafe}|${!!state.isFunk}|${!!state.stealth}|${state.ch1}|${state.ch2}|${state.activeCh}|${state.battBars}|${state.cycleCount}|${state.cycleTag || ''}|${!!state.cycleExtended}|${!!state.syncing}|${state.firmwareVersion || ''}`;
     if (sig === this._fpsLastCidSig) return;
     this._fpsLastCidSig = sig;
 
     const ctx = this._fpsCidCanvas.getContext('2d');
-    const w = this._fpsCidCanvas.width;
-    const h = this._fpsCidCanvas.height;
-
-    // OFF when unpowered or safe
-    if (!state.hasBattery || state.isSafe) {
-      ctx.fillStyle = '#050608';
-      ctx.fillRect(0, 0, w, h);
-      this._fpsCidTexture.needsUpdate = true;
-      return;
-    }
-
-    const isFunk = !!state.isFunk;
-    ctx.fillStyle = isFunk ? '#FCBE00' : '#050608';
-    ctx.fillRect(0, 0, w, h);
-
-    const fg = isFunk ? '#050505' : (state.stealth ? 'rgba(255, 255, 0, 0.35)' : '#ffff00');
-    ctx.strokeStyle = fg;
-    ctx.fillStyle = fg;
-
-    if (state.syncing) {
-      ctx.font = 'bold 34px monospace';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('SYNC', w / 2, h / 2);
-      this._fpsCidTexture.needsUpdate = true;
-      return;
-    }
-
-    if (state.cycleCount && state.cycleCount > 0) {
-      ctx.font = 'bold 58px monospace';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillStyle = state.cycleCount > 5 ? '#ff4444' : fg;
-      ctx.fillText(String(state.cycleCount), w / 2, h / 2 + 2);
-      this._fpsCidTexture.needsUpdate = true;
-      return;
-    }
-
-    // Draw Bay 1 (left), Battery (center), Bay 2 (right)
-    const drawBay = (cx, st, isActive) => {
-      const bx = cx - 22;
-      const by = 16;
-      ctx.lineWidth = isActive ? 5 : 3;
-      if (st === 'empty') {
-        ctx.setLineDash([7, 4]);
-        ctx.strokeRect(bx, by, 44, 44);
-        ctx.setLineDash([]);
-        ctx.beginPath();
-        ctx.moveTo(bx + 8, by + 36);
-        ctx.lineTo(bx + 36, by + 8);
-        ctx.stroke();
-      } else {
-        ctx.strokeRect(bx, by, 44, 44);
-        if (st === 'fired') {
-          ctx.beginPath();
-          ctx.moveTo(bx + 8, by + 8);
-          ctx.lineTo(bx + 36, by + 36);
-          ctx.moveTo(bx + 36, by + 8);
-          ctx.lineTo(bx + 8, by + 36);
-          ctx.stroke();
-        }
-      }
-      if (isActive) {
-        ctx.fillRect(bx - 2, 70, 48, 7);
-      }
-    };
-
-    drawBay(56, state.ch1 || 'empty', (state.activeCh || 1) === 1);
-    drawBay(200, state.ch2 || 'empty', (state.activeCh || 1) === 2);
-
-    // Center 5-bar Battery icon
-    const bX = 114;
-    const bY = 18;
-    ctx.fillRect(bX + 8, bY - 6, 12, 6);
-    ctx.lineWidth = 3;
-    ctx.strokeRect(bX, bY, 28, 52);
-    const bars = Math.max(0, Math.min(5, state.battBars ?? 5));
-    for (let i = 0; i < bars; i++) {
-      ctx.fillRect(bX + 4, bY + 42 - i * 9, 20, 6);
-    }
-
+    renderTaser7CIDCanvas(ctx, this._fpsCidCanvas.width, this._fpsCidCanvas.height, state);
     this._fpsCidTexture.needsUpdate = true;
   }
 
@@ -3726,6 +4028,9 @@ export class TaserScene {
     }
     if (this._fpsSafetyGroup) {
       this._fpsSafetyGroup.rotation.x = THREE.MathUtils.lerp(-0.45, 0.45, this._fpsArmedBlend);
+    }
+    if (this._fpsTriggerPivot) {
+      this._fpsTriggerPivot.rotation.x = this._fpsRecoil * 0.42;
     }
     if (this._fpsArmedDot) {
       this._fpsArmedDot.visible = !!(state.hasBattery && !state.isSafe);

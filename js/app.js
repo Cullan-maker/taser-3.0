@@ -79,13 +79,21 @@ export class TaserApp {
 
     // Voice Command Engine ('sv-SE')
     this._voiceToastShown = false;
+    this.voiceLog = [];
+    this._voiceLogFilter = 'all';
+    this._momentStartTs = Date.now();
     this.voice = new TaserVoice({
       onCommand: this.handleVoiceCommand.bind(this),
+      onTranscript: (entry) => this.recordVoiceTranscript(entry),
       onStatusChange: (active, label) => {
         const btn = document.getElementById('btn-voice');
         if (btn) {
           btn.innerHTML = active ? `🎙️ Röst: ${label}` : `🎙️ Röst: ${label}`;
           btn.classList.toggle('listening', active);
+        }
+        const voiceModal = document.getElementById('voice-log-modal');
+        if (voiceModal && voiceModal.classList.contains('open')) {
+          this.renderVoiceLogModal();
         }
         if (active && label === 'Lyssnar...') {
           if (!this._voiceToastShown) {
@@ -104,6 +112,7 @@ export class TaserApp {
 
     // Zero-GC render loop caches & placement guard
     this._placementConfirmedAt = 0;
+    this._lastDisplayedXrDist = null;
     this._isDesktopEnv = false;
     this._vpWidth = 320;
     this._vpHeight = 320;
@@ -387,6 +396,7 @@ export class TaserApp {
     window.pressTrigger = () => this.handleTrigger();
     window.performKontaktstot = () => this.handleDriveStun();
     window.openFiringLog = () => this.openFiringLog();
+    window.openVoiceLog = () => this.openVoiceLog();
     window.resetSimulator = () => this.resetSimulator();
 
     window.toggleCamera = () => this.toggleCameraAR();
@@ -518,17 +528,25 @@ export class TaserApp {
           const tag = payload.crossConnect
             ? 'CROSS-CONN'
             : (payload.threePointContact ? '3-PT NMI' : (isFunk ? 'FUNK TEST' : (isClosed ? 'SLUTEN 22Hz' : 'ÖPPEN ARC')));
+          this._activeCycleTag = tag;
+          this._activeCycleExtended = false;
           dEl.innerHTML = `1 SEK<span class="cid-cycle-sub">${tag}</span>`;
         }
+        this.sync3DCIDNow();
       } else if (event === 'CYCLE_TICK') {
         const dEl = document.getElementById('taser-display');
+        const isClosed = payload.circuitMode === 'closed';
+        const tag = payload.extended ? 'FÖRLÄNGD!' : (isClosed ? 'SLUTEN 22Hz' : 'ÖPPEN ARC');
+        this._activeCycleTag = tag;
+        this._activeCycleExtended = !!payload.extended;
         if (dEl) {
-          const isClosed = payload.circuitMode === 'closed';
           const extCls = payload.extended ? 'cid-extended' : '';
-          const tag = payload.extended ? 'FÖRLÄNGD!' : (isClosed ? 'SLUTEN 22Hz' : 'ÖPPEN ARC');
           dEl.innerHTML = `<span class="${extCls}">${payload.count} SEK</span><span class="cid-cycle-sub ${extCls}">${tag}</span>`;
         }
+        this.sync3DCIDNow();
       } else if (event === 'CYCLE_ENDED') {
+        this._activeCycleTag = '';
+        this._activeCycleExtended = false;
         const canvas = document.getElementById('three-canvas');
         if (canvas) canvas.classList.remove('flash');
         const lightning = document.getElementById('lightning');
@@ -546,6 +564,7 @@ export class TaserApp {
         }
 
         this.updateDisplay();
+        this.sync3DCIDNow();
       } else if (event === 'FIRING_LOG_UPDATED') {
         const logModal = document.getElementById('firing-log-modal');
         if (logModal && logModal.classList.contains('open')) {
@@ -581,8 +600,11 @@ export class TaserApp {
         this.setWeaponTilt(0);
         this.warningGiven = false;
         this.updateWarningUI();
+        this._activeCycleTag = '';
+        this._activeCycleExtended = false;
         this.scene.resetTarget();
         this.updateDisplay();
+        this.sync3DCIDNow();
         this.stopScenario();
         if (typeof window !== 'undefined' && typeof window.syncWeaponOverlays === 'function') {
           window.syncWeaponOverlays(this.fsm);
@@ -707,11 +729,30 @@ export class TaserApp {
     });
     this.setupTactileButton('btn-firing-log', () => this.openFiringLog(), { preventDefaultOnDown: true });
     this.setupTactileButton('btn-firing-log-secondary', () => this.openFiringLog(), { preventDefaultOnDown: true });
+    this.setupTactileButton('btn-firing-log-deck', () => this.openFiringLog(), { preventDefaultOnDown: true });
     this.setupTactileButton('btn-close-firing-log', () => this.closeModal('firing-log-modal'), { preventDefaultOnDown: true });
     this.setupTactileButton('btn-clear-firing-log', () => {
       this.fsm.clearFiringLog();
       this.renderFiringLogModal();
     }, { preventDefaultOnDown: true });
+
+    this.setupTactileButton('btn-voice-log', () => this.openVoiceLog(), { preventDefaultOnDown: true });
+    this.setupTactileButton('btn-voice-log-secondary', () => this.openVoiceLog(), { preventDefaultOnDown: true });
+    this.setupTactileButton('btn-voice-log-deck', () => this.openVoiceLog(), { preventDefaultOnDown: true });
+    this.setupTactileButton('btn-close-voice-log', () => this.closeModal('voice-log-modal'), { preventDefaultOnDown: true });
+    this.setupTactileButton('btn-clear-voice-log', () => this.clearVoiceLog(), { preventDefaultOnDown: true });
+    this.setupTactileButton('btn-copy-voice-log', () => this.copyVoiceLog(), { preventDefaultOnDown: true });
+    document.querySelectorAll('.voice-log-filter-btn[data-voice-filter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this._voiceLogFilter = btn.getAttribute('data-voice-filter') || 'all';
+        document.querySelectorAll('.voice-log-filter-btn[data-voice-filter]').forEach((b) => {
+          const isAct = b === btn;
+          b.classList.toggle('active', isAct);
+          b.setAttribute('aria-pressed', isAct ? 'true' : 'false');
+        });
+        this.renderVoiceLogModal();
+      });
+    });
 
     // Segmenterad kontrolldäck-växlare (Vapen / Utbildning / Verktyg / Logg)
     const tabBtns = document.querySelectorAll('.deck-tab-btn[data-deck-tab]');
@@ -2076,6 +2117,7 @@ export class TaserApp {
       if (typeof window !== 'undefined' && typeof window.syncWeaponOverlays === 'function') {
         window.syncWeaponOverlays(this.fsm);
       }
+      this.sync3DCIDNow();
       return;
     }
 
@@ -2091,6 +2133,7 @@ export class TaserApp {
       dEl.classList.remove('oled-inverted', 'funk-mode', 'inverted');
       dEl.innerHTML = `<div style="font-size:11px;font-weight:800;letter-spacing:0.8px;">⏳ SYNC FW ${this.fsm.firmwareVersion}</div>`;
       this.updateProjectors();
+      this.sync3DCIDNow();
       return;
     }
 
@@ -2118,6 +2161,26 @@ export class TaserApp {
     if (typeof window !== 'undefined' && typeof window.syncWeaponOverlays === 'function') {
       window.syncWeaponOverlays(this.fsm);
     }
+    this.sync3DCIDNow();
+  }
+
+  sync3DCIDNow() {
+    if (!this.scene || typeof this.scene.update3DCIDTexture !== 'function' || !this.fsm) return;
+    this.scene.update3DCIDTexture({
+      hasBattery: !!this.fsm.hasBattery,
+      isSafe: !!this.fsm.isSafe,
+      isFunk: !!(this.fsm.functionCheckMode || this.fsm.isFunkLocked),
+      stealth: !!this.fsm.stealthMode,
+      ch1: this.fsm.chamber1,
+      ch2: this.fsm.chamber2,
+      activeCh: this.fsm.activeChamber,
+      battBars: typeof this.fsm.getBatteryBars === 'function' ? this.fsm.getBatteryBars() : 5,
+      cycleCount: this.fsm.cycleTimer ? this.fsm.cycleCount : 0,
+      cycleTag: this._activeCycleTag || '',
+      cycleExtended: !!this._activeCycleExtended,
+      syncing: !!this.fsm.batterySyncing,
+      firmwareVersion: this.fsm.firmwareVersion || ''
+    });
   }
 
   openFiringLog() {
@@ -2164,6 +2227,179 @@ export class TaserApp {
             <span class="fl-time">${ev.isoTime} (${ev.timeLabel})</span>
             <span class="fl-desc">${ev.label}${spreadInfo}</span>
             ${badge}
+          </div>
+        `;
+      })
+      .join('');
+  }
+
+  escapeHtml(str) {
+    return String(str ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  getActivePhaseLabel() {
+    if (this.isTased || (this.scene && this.scene.figureFallen)) return 'NMI / Mark';
+    if (this.isScenarioActive && this.threatLevel >= 3) return 'Angrepp';
+    if (this.isScenarioActive && this.threatLevel === 2) return 'Verbal fas';
+    if (this.xr && this.xr.xrSession) return 'WebXR';
+    if (this.isLiveAIRunning()) return 'Live AI';
+    return 'Procedurfas';
+  }
+
+  formatMomentOffset(ts) {
+    const base = this._momentStartTs || ts;
+    const sec = Math.max(0, Math.floor((ts - base) / 1000));
+    const m = Math.floor(sec / 60);
+    const s = String(sec % 60).padStart(2, '0');
+    return `+${m}:${s}`;
+  }
+
+  recordVoiceTranscript(entry) {
+    if (!entry || !entry.text) return;
+    const enriched = {
+      id: entry.id || `${Date.now()}-${this.voiceLog.length + 1}`,
+      timestamp: entry.timestamp || Date.now(),
+      isoTime: entry.isoTime || new Date().toTimeString().slice(0, 8),
+      offsetLabel: this.formatMomentOffset(entry.timestamp || Date.now()),
+      text: entry.text,
+      command: entry.command || null,
+      category: entry.category || 'speech',
+      mentionedWeapon: entry.mentionedWeapon || null,
+      distanceMeters: Number.isFinite(this.currentDistance) ? Number(this.currentDistance.toFixed(1)) : null,
+      phaseLabel: this.getActivePhaseLabel()
+    };
+    this.voiceLog.push(enriched);
+    if (this.voiceLog.length > 250) {
+      this.voiceLog.shift();
+    }
+
+    const modal = typeof document !== 'undefined' ? document.getElementById('voice-log-modal') : null;
+    if (modal && modal.classList.contains('open')) {
+      this.renderVoiceLogModal();
+    }
+  }
+
+  openVoiceLog() {
+    this.renderVoiceLogModal();
+    this.openModal('voice-log-modal');
+  }
+
+  clearVoiceLog() {
+    this.voiceLog = [];
+    this._momentStartTs = Date.now();
+    if (this.voice && typeof this.voice.clearTranscriptHistory === 'function') {
+      this.voice.clearTranscriptHistory();
+    }
+    this.renderVoiceLogModal();
+    this.showHudToast('Röstloggen har rensats', '#94a3b8', 1600);
+  }
+
+  copyVoiceLog() {
+    if (!this.voiceLog.length) {
+      this.showHudToast('Ingen röstlogg att kopiera ännu', '#f59e0b', 1800);
+      return;
+    }
+    const categoryNames = {
+      warning: 'Varningsrop',
+      command: 'Betvingan',
+      weapon: 'Vapenkommando',
+      speech: 'Tal'
+    };
+    const text = this.voiceLog
+      .map((item) => {
+        const distPart = item.distanceMeters !== null ? `${item.distanceMeters.toFixed(1)} m` : '--';
+        const cat = categoryNames[item.category] || 'Tal';
+        return `[${item.isoTime} | ${item.offsetLabel} | ${item.phaseLabel} | ${distPart} | ${cat}] "${item.text}"`;
+      })
+      .join('\n');
+
+    if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      navigator.clipboard.writeText(text).then(
+        () => this.showHudToast('Röstlogg kopierad till urklipp', '#4ade80', 1800),
+        () => this.showHudToast('Kunde inte kopiera till urklipp', '#f59e0b', 1800)
+      );
+    } else {
+      this.showHudToast('Urklipp stöds inte i denna webbläsare', '#f59e0b', 1800);
+    }
+  }
+
+  renderVoiceLogModal() {
+    const summaryEl = document.getElementById('voice-log-summary');
+    const listEl = document.getElementById('voice-log-list');
+    if (!summaryEl || !listEl) return;
+
+    const totalCount = this.voiceLog.length;
+    const warningCount = this.voiceLog.filter((e) => e.category === 'warning').length;
+    const commandCount = this.voiceLog.filter((e) => e.category === 'command').length;
+    const warningDone = this.warningGiven || warningCount > 0;
+
+    summaryEl.innerHTML = `
+      <div class="fl-stat"><span class="fl-stat-val">${totalCount}</span><span class="fl-stat-lbl">Yttranden</span></div>
+      <div class="fl-stat"><span class="fl-stat-val">${warningCount} / ${commandCount}</span><span class="fl-stat-lbl">Varning / Befallning</span></div>
+      <div class="fl-stat"><span class="fl-stat-val" style="color:${warningDone ? '#4ade80' : '#facc15'}">${warningDone ? 'JA' : 'NEJ'}</span><span class="fl-stat-lbl">Varning uttalad</span></div>
+    `;
+
+    const filter = this._voiceLogFilter || 'all';
+    const filtered = this.voiceLog.filter((item) => {
+      if (filter === 'tactical') return item.category === 'warning' || item.category === 'command' || item.category === 'weapon';
+      if (filter === 'speech') return item.category === 'speech';
+      return true;
+    });
+
+    if (!filtered.length) {
+      const micActive = !!(this.voice && this.voice.isListening);
+      const emptyMsg = totalCount === 0
+        ? (micActive
+          ? 'Mikrofonen lyssnar — allt du säger under momentet loggas här i realtid.'
+          : 'Inget tal registrerat ännu. Aktivera mikrofonen för att logga allt du säger under momentet.')
+        : 'Inga yttranden matchar valt filter.';
+      const actionBtn = (!micActive && totalCount === 0)
+        ? '<button type="button" class="action-btn vl-enable-mic-btn" id="btn-voice-log-activate-mic">Aktivera mikrofon</button>'
+        : '';
+      listEl.innerHTML = `<div class="vl-empty"><p>${emptyMsg}</p>${actionBtn}</div>`;
+      const activateBtn = document.getElementById('btn-voice-log-activate-mic');
+      if (activateBtn) {
+        activateBtn.addEventListener('click', () => {
+          if (this.voice) {
+            this.voice.start().then(() => this.renderVoiceLogModal());
+          }
+        });
+      }
+      return;
+    }
+
+    const catLabels = {
+      warning: { text: 'Varningsrop', cls: 'vl-cat-warning' },
+      command: { text: 'Betvingan', cls: 'vl-cat-command' },
+      weapon: { text: 'Vapenkommando', cls: 'vl-cat-weapon' },
+      speech: { text: 'Tal', cls: 'vl-cat-speech' }
+    };
+
+    listEl.innerHTML = filtered
+      .slice()
+      .reverse()
+      .map((item) => {
+        const cat = catLabels[item.category] || catLabels.speech;
+        const distPart = item.distanceMeters !== null ? `${item.distanceMeters.toFixed(1)} m` : '--';
+        return `
+          <div class="voice-log-item">
+            <div class="vl-meta">
+              <span class="vl-time">${this.escapeHtml(item.isoTime)}</span>
+              <span aria-hidden="true">·</span>
+              <span class="vl-offset">${this.escapeHtml(item.offsetLabel)}</span>
+              <span aria-hidden="true">·</span>
+              <span>${this.escapeHtml(item.phaseLabel)}</span>
+              <span aria-hidden="true">·</span>
+              <span>${distPart}</span>
+              <span aria-hidden="true">·</span>
+              <span class="${cat.cls}">${cat.text}</span>
+            </div>
+            <div class="vl-quote">"${this.escapeHtml(item.text)}"</div>
           </div>
         `;
       })
@@ -2672,6 +2908,7 @@ export class TaserApp {
 
   startThreatEscalation() {
     this.clearThreatTimers();
+    this._momentStartTs = Date.now();
     this.warningGiven = false;
     this.coercivePressure = 0;
     this.updateWarningUI();
@@ -2853,7 +3090,24 @@ export class TaserApp {
       return;
     }
 
-    if (this.scene.figureFallen) {
+    const postGroundComplianceCmds = new Set([
+      'LAGG_DIG_PA_MAGE',
+      'LAGG_DIG_NER',
+      'HANDERNA_PA_RYGGEN',
+      'HANDERNA_UPP',
+      'KORSA_BENEN',
+      'TITTA_AT_HOGER',
+      'TITTA_AT_VANSTER',
+      'TITTA_RAKT_FRAM',
+      'STALL_DIG_UPP'
+    ]);
+
+    if (this.fsm && this.fsm.cycleTimer && this.isTased && postGroundComplianceCmds.has(cmd)) {
+      this.log("<span style='color:#f39c12'>Målet är under pågående strömcykel (NMI) och kan inte röra sig förrän cykeln slutat.</span>");
+      return;
+    }
+
+    if (this.scene.figureFallen && !postGroundComplianceCmds.has(cmd)) {
       this.log("<span style='color:#bdc3c7'>Målet är redan neutraliserat / på marken.</span>");
       return;
     }
@@ -2945,19 +3199,30 @@ export class TaserApp {
         const obeyChance = Math.min(0.80, (this.warningGiven ? 0.44 : 0.24) + pressureBonus);
         if (Math.random() < obeyChance) {
           applySurrenderStop('PERSON: HÄNDERNA PÅ RYGGEN');
+          if (this.scene && typeof this.scene.setCompliancePose === 'function') {
+            this.scene.setCompliancePose({ hands: 'behind_back' });
+          }
           this.showHudToast('✅ Målet lyder: Händerna på ryggen!', '#2ecc71');
-          this.log("<span style='color:#2ecc71; font-weight:bold;'>✅ BETVINGAN LYCKADES (\"Händerna på ryggen!\"):</span> Målet släpper hotet och lyder ordern!");
+          this.log("<span style='color:#2ecc71; font-weight:bold;'>✅ BETVINGAN LYCKADES (\"Händerna på ryggen!\"):</span> Målet släpper hotet och lägger händerna på ryggen!");
           this.suspectSpeak('Okej, okej! Jag lägger händerna bakom ryggen, skjut inte!');
         } else {
           pauseThreatBriefly(1800);
-          this.showHudToast('⚠️ Målet vägrar vända sig om!', '#f1c40f');
+          this.showHudToast('⚠️ Målet vägrar lägga händerna på ryggen!', '#f1c40f');
           this.suspectSpeak('Du rör mig inte! Backa!');
           this.log("<span style='color:#e74c3c'>Målet vägrar lyda \"Händerna på ryggen!\" och tvekar kort.</span>");
         }
       } else {
-        this.showHudToast('✅ Målet lyder ordern', '#2ecc71');
+        if (this.scene && typeof this.scene.setCompliancePose === 'function') {
+          this.scene.setCompliancePose({ hands: 'behind_back' });
+        }
+        const tLabel = document.getElementById('target-label');
+        if (tLabel) {
+          const isProneNow = this.scene && this.scene.compliancePose && this.scene.compliancePose.body === 'prone';
+          tLabel.textContent = isProneNow ? 'PERSON: PÅ MAGE • HÄNDERNA PÅ RYGGEN' : 'PERSON: HÄNDERNA PÅ RYGGEN';
+        }
+        this.showHudToast('✅ Målet lägger händerna på ryggen', '#2ecc71');
         this.suspectSpeak('Okej, jag lägger händerna bakom ryggen.');
-        this.log("<span style='color:#2ecc71'>Målet lyder och håller händerna bakom ryggen.</span>");
+        this.log("<span style='color:#2ecc71'>Målet lyder och lägger händerna bakom ryggen.</span>");
       }
     } else if (cmd === 'HANDERNA_UPP') {
       this.coercivePressure = Math.min(4, (this.coercivePressure || 0) + 1);
@@ -2965,8 +3230,11 @@ export class TaserApp {
         const obeyChance = Math.min(0.80, (this.warningGiven ? 0.46 : 0.26) + pressureBonus);
         if (Math.random() < obeyChance) {
           applySurrenderStop('PERSON: HÄNDERNA UPPE');
-          this.showHudToast('✅ Målet stannar & visar händerna!', '#2ecc71');
-          this.log("<span style='color:#2ecc71; font-weight:bold;'>✅ BETVINGAN LYCKADES (\"Händerna upp!\"):</span> Målet avbryter och visar händerna!");
+          if (this.scene && typeof this.scene.setCompliancePose === 'function') {
+            this.scene.setCompliancePose({ hands: 'up' });
+          }
+          this.showHudToast('✅ Målet stannar & sträcker upp händerna!', '#2ecc71');
+          this.log("<span style='color:#2ecc71; font-weight:bold;'>✅ BETVINGAN LYCKADES (\"Händerna upp!\"):</span> Målet avbryter och sträcker upp händerna!");
           this.suspectSpeak('Okej, mina händer är uppe! Skjut inte!');
         } else {
           pauseThreatBriefly(1600);
@@ -2975,10 +3243,57 @@ export class TaserApp {
           this.log("<span style='color:#e74c3c'>Målet tvekar kort men lyder inte ordern fullt ut.</span>");
         }
       } else {
-        this.showHudToast('✅ Målet visar händerna', '#2ecc71');
+        if (this.scene && typeof this.scene.setCompliancePose === 'function') {
+          this.scene.setCompliancePose({ hands: 'up' });
+        }
+        this.showHudToast('✅ Målet sträcker upp händerna', '#2ecc71');
         this.suspectSpeak('Okej, jag har händerna synliga!');
         this.log("<span style='color:#2ecc71'>Målet står stilla och håller upp händerna.</span>");
       }
+    } else if (cmd === 'KORSA_BENEN') {
+      this.coercivePressure = Math.min(4, (this.coercivePressure || 0) + 1);
+      if (isThreatActive) {
+        const obeyChance = Math.min(0.78, (this.warningGiven ? 0.42 : 0.22) + pressureBonus);
+        if (Math.random() < obeyChance) {
+          applySurrenderStop('PERSON: KORSADE BEN');
+          if (this.scene && typeof this.scene.setCompliancePose === 'function') {
+            this.scene.setCompliancePose({ legs: 'crossed' });
+          }
+          this.showHudToast('✅ Målet korsar benen!', '#2ecc71');
+          this.suspectSpeak('Okej, jag korsar benen! Skjut inte!');
+          this.log("<span style='color:#2ecc71; font-weight:bold;'>✅ BETVINGAN LYCKADES (\"Korsa benen!\"):</span> Målet avbryter och korsar benen!");
+        } else {
+          pauseThreatBriefly(1600);
+          this.showHudToast('⚠️ Målet vägrar korsa benen!', '#f1c40f');
+          this.suspectSpeak('Glöm det!');
+          this.log("<span style='color:#e74c3c'>Målet vägrar lyda \"Korsa benen!\" under pågående angrepp.</span>");
+        }
+      } else {
+        if (this.scene && typeof this.scene.setCompliancePose === 'function') {
+          this.scene.setCompliancePose({ legs: 'crossed' });
+        }
+        this.showHudToast('✅ Målet korsar benen', '#2ecc71');
+        this.suspectSpeak('Okej, jag korsar benen.');
+        this.log("<span style='color:#2ecc71'>Målet lyder ordern och korsar benen.</span>");
+      }
+    } else if (cmd === 'TITTA_AT_HOGER' || cmd === 'TITTA_AT_VANSTER' || cmd === 'TITTA_RAKT_FRAM') {
+      const lookDir = cmd === 'TITTA_AT_HOGER' ? 'right' : (cmd === 'TITTA_AT_VANSTER' ? 'left' : 'center');
+      const dirLabel = lookDir === 'right' ? 'åt höger' : (lookDir === 'left' ? 'åt vänster' : 'rakt fram');
+      if (this.scene && typeof this.scene.setCompliancePose === 'function') {
+        this.scene.setCompliancePose({ headLook: lookDir });
+      }
+      this.showHudToast(`✅ Målet tittar ${dirLabel}`, '#2ecc71');
+      this.suspectSpeak(`Okej, jag tittar ${dirLabel}.`);
+      this.log(`<span style='color:#2ecc71'>Målet vrider huvudet och tittar ${dirLabel}.</span>`);
+    } else if (cmd === 'STALL_DIG_UPP') {
+      if (this.scene && typeof this.scene.setCompliancePose === 'function') {
+        this.scene.setCompliancePose({ body: 'standing', hands: 'neutral', legs: 'neutral', headLook: 'center' });
+      }
+      const tLabel = document.getElementById('target-label');
+      if (tLabel) tLabel.textContent = 'PERSON (3D): STÅENDE';
+      this.showHudToast('✅ Målet ställer sig upp', '#2ecc71');
+      this.suspectSpeak('Okej, jag reser mig sakta upp.');
+      this.log("<span style='color:#2ecc71'>Målet ställer sig upp igen.</span>");
     } else if (cmd === 'ROR_DIG_INTE') {
       this.coercivePressure = Math.min(4, (this.coercivePressure || 0) + 1);
       if (isThreatActive) {
@@ -3067,8 +3382,11 @@ export class TaserApp {
         const obeyChance = Math.min(0.82, (this.warningGiven ? 0.48 : 0.22) + pressureBonus);
         if (Math.random() < obeyChance) {
           applySurrenderStop('PERSON: PÅ KNÄ / GAV UPP');
+          if (this.scene && typeof this.scene.setCompliancePose === 'function') {
+            this.scene.setCompliancePose({ body: 'kneeling' });
+          }
           this.showHudToast('✅ Målet lyder: Ner på knä!', '#2ecc71');
-          this.log(`<span style='color:#2ecc71; font-weight:bold;'>✅ BETVINGAN LYCKADES ("Ner på knä!"):</span> Målet släpper ${weaponMeta.definite} och ger upp!`);
+          this.log(`<span style='color:#2ecc71; font-weight:bold;'>✅ BETVINGAN LYCKADES ("Ner på knä!"):</span> Målet släpper ${weaponMeta.definite} och går ner på knä!`);
           this.suspectSpeak('Okej, okej! Jag går ner på knä, skjut inte!');
         } else {
           pauseThreatBriefly(1800);
@@ -3078,26 +3396,32 @@ export class TaserApp {
         }
       } else {
         applySurrenderStop('PERSON: PÅ KNÄ');
+        if (this.scene && typeof this.scene.setCompliancePose === 'function') {
+          this.scene.setCompliancePose({ body: 'kneeling' });
+        }
         this.showHudToast('✅ Målet lyder: På knä', '#2ecc71');
-        this.suspectSpeak('Okej, jag sitter ner!');
+        this.suspectSpeak('Okej, jag går ner på knä!');
         this.log("<span style='color:#2ecc71'>Målet lyder ordern och går ner på knä.</span>");
       }
-    } else if (cmd === 'LAGG_DIG_NER') {
+    } else if (cmd === 'LAGG_DIG_PA_MAGE' || cmd === 'LAGG_DIG_NER') {
+      const isStomach = cmd === 'LAGG_DIG_PA_MAGE';
       this.coercivePressure = Math.min(4, (this.coercivePressure || 0) + 1);
       if (isArmed) {
         const surrenderChance = Math.min(0.85, (this.warningGiven ? 0.48 : 0.18) + pressureBonus);
         const obeys = Math.random() < surrenderChance;
 
         if (obeys) {
-          applySurrenderStop('PERSON: GAV UPP');
-          if (this.scene) {
+          applySurrenderStop('PERSON: PÅ MAGE / GAV UPP');
+          if (this.scene && typeof this.scene.setCompliancePose === 'function') {
+            this.scene.setCompliancePose({ body: 'prone' });
+          } else if (this.scene) {
             this.scene.collapseTarget();
           }
 
           const chanceInfo = this.warningGiven ? 'efter formell varning' : 'utan varning';
-          this.showHudToast('✅ Målet lägger sig ner!', '#2ecc71');
-          this.log(`<span style='color:#2ecc71; font-weight:bold;'>✅ MÅLET GER UPP (${chanceInfo})!</span> Målet släpper ${weaponMeta.definite} och lägger sig platt på marken.`);
-          this.suspectSpeak('Okej! Jag lägger mig ner, skjut inte!');
+          this.showHudToast('✅ Målet lägger sig på mage!', '#2ecc71');
+          this.log(`<span style='color:#2ecc71; font-weight:bold;'>✅ MÅLET GER UPP (${chanceInfo})!</span> Målet släpper ${weaponMeta.definite} och lägger sig platt på mage.`);
+          this.suspectSpeak('Okej! Jag lägger mig på mage, skjut inte!');
         } else {
           const failInfo = this.warningGiven ? 'trots delgiven varning' : 'utan varning';
           this.showHudToast('⚠️ Målet vägrar lägga sig!', '#e74c3c');
@@ -3106,11 +3430,15 @@ export class TaserApp {
           this.scene.setAnimation('Walk', 0.3);
         }
       } else {
-        applySurrenderStop('PERSON: PÅ MARKEN');
-        this.suspectSpeak('Okej, jag lägger mig ner!');
-        this.scene.collapseTarget();
-        this.showHudToast('✅ Målet på marken', '#2ecc71');
-        this.log("<span style='color:#2ecc71; font-weight:bold;'>Målet lyder och lägger sig ner på marken.</span>");
+        applySurrenderStop('PERSON: PÅ MAGE');
+        this.suspectSpeak(isStomach ? 'Okej, jag lägger mig på mage!' : 'Okej, jag lägger mig ner på mage!');
+        if (this.scene && typeof this.scene.setCompliancePose === 'function') {
+          this.scene.setCompliancePose({ body: 'prone' });
+        } else if (this.scene) {
+          this.scene.collapseTarget();
+        }
+        this.showHudToast('✅ Målet ligger på mage', '#2ecc71');
+        this.log("<span style='color:#2ecc71; font-weight:bold;'>Målet lyder och lägger sig platt på mage.</span>");
       }
     }
   }
@@ -3794,6 +4122,8 @@ export class TaserApp {
       } else {
         this.stopScenario();
       }
+      this._momentStartTs = Date.now();
+      this._lastDisplayedXrDist = this.currentDistance;
       this.updateAimVisuals();
       this.updateDisplay();
 
@@ -5036,7 +5366,6 @@ export class TaserApp {
 
       // WebXR Frame logic & dynamic scenario updates
       const isXRPresenting = !!(renderer.xr && renderer.xr.isPresenting);
-      let xrDistanceDirty = false;
       if (isXRPresenting) {
         try {
           this.xr.handleXRFrame(timestamp, frame, activeCamera);
@@ -5052,11 +5381,7 @@ export class TaserApp {
           );
           const rawDist = activeCamera.position.distanceTo(chestPos);
           if (!isNaN(rawDist) && rawDist > 0.1) {
-            const clampedDist = Math.max(0.4, rawDist);
-            if (Math.abs(clampedDist - (this.currentDistance || 3.0)) >= 0.04) {
-              xrDistanceDirty = true;
-            }
-            this.currentDistance = clampedDist;
+            this.currentDistance = Math.max(0.4, rawDist);
           }
         }
       }
@@ -5184,7 +5509,10 @@ export class TaserApp {
         fpsState.activeCh = this.fsm.activeChamber;
         fpsState.battBars = typeof this.fsm.getBatteryBars === 'function' ? this.fsm.getBatteryBars() : 5;
         fpsState.cycleCount = this.fsm.cycleTimer ? this.fsm.cycleCount : 0;
+        fpsState.cycleTag = this._activeCycleTag || '';
+        fpsState.cycleExtended = !!this._activeCycleExtended;
         fpsState.syncing = !!this.fsm.batterySyncing;
+        fpsState.firmwareVersion = this.fsm.firmwareVersion || '';
         fpsState.loadout = this.fsm.cartridgeLoadout || 'standard';
         fpsState.tiltDeg = this.getEffectiveTiltDeg();
         fpsState.isMoving = isMovingFPS;
@@ -5266,16 +5594,17 @@ export class TaserApp {
       }
 
       if (isXRPresenting) {
-        if (laserHit && laserHit.hit && !isNaN(laserHit.distance) && laserHit.distance > 0.1) {
-          const hitDist = Math.max(0.4, laserHit.distance);
-          if (Math.abs(hitDist - (this.currentDistance || 3.0)) >= 0.04) {
-            xrDistanceDirty = true;
-          }
-          this.currentDistance = hitDist;
+        // Förfina avståndet med exakt laser-raycast ENDAST när lasern träffar själva figuren (inte när man siktar i golvet bredvid)
+        if (laserHit && laserHit.hit && laserHit.isDummyHit && !isNaN(laserHit.distance) && laserHit.distance > 0.1) {
+          this.currentDistance = Math.max(0.4, laserHit.distance);
         }
         const nowHudMs = typeof timestamp === 'number' ? timestamp : performance.now();
-        if (xrDistanceDirty && (nowHudMs - (this._lastXrHudUpdateMs || 0) >= 100)) {
+        const shownDelta = this._lastDisplayedXrDist === null
+          ? Infinity
+          : Math.abs((this.currentDistance || 3.0) - this._lastDisplayedXrDist);
+        if (shownDelta >= 0.04 && (nowHudMs - (this._lastXrHudUpdateMs || 0) >= 100)) {
           this._lastXrHudUpdateMs = nowHudMs;
+          this._lastDisplayedXrDist = this.currentDistance;
           this.updateAimVisuals();
         }
       }
