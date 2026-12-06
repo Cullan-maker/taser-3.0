@@ -191,6 +191,39 @@ export class TaserApp {
 
     this.log("Simulator v7.47 (Tactical WebXR & PWA) startar... <span style='color:#f1c40f;'>Sätt i batteri &amp; kassett!</span>");
     this.stopScenario();
+    this.initAutoStartVoice();
+  }
+
+  initAutoStartVoice() {
+    if (!this.voice || !this.voice.isSupported) return;
+
+    const cleanupGestureListeners = () => {
+      if (!this._voiceAutoGestureHandler) return;
+      window.removeEventListener('pointerdown', this._voiceAutoGestureHandler, true);
+      window.removeEventListener('keydown', this._voiceAutoGestureHandler, true);
+      this._voiceAutoGestureHandler = null;
+    };
+
+    this._voiceAutoGestureHandler = (ev) => {
+      const target = ev && ev.target && ev.target.closest ? ev.target.closest('#btn-voice') : null;
+      cleanupGestureListeners();
+      if (target) return; // User clicked #btn-voice directly; let its own toggle handle it
+      if (this.voice && !this.voice.isListening && !this.voice.userExplicitStop) {
+        this.voice.start({ autoStart: false }).catch(() => {});
+      }
+    };
+
+    window.addEventListener('pointerdown', this._voiceAutoGestureHandler, { capture: true, passive: true });
+    window.addEventListener('keydown', this._voiceAutoGestureHandler, { capture: true, passive: true });
+
+    // Försök aktivera mikrofonen direkt vid sidstart; om webbläsaren kräver användargest startar den automatiskt på första klick/tryck
+    this.voice.start({ autoStart: true })
+      .then((started) => {
+        if (started && this.voice && this.voice.isListening) {
+          cleanupGestureListeners();
+        }
+      })
+      .catch(() => {});
   }
 
   log(msg) {
@@ -267,8 +300,12 @@ export class TaserApp {
     if (this._wasLiveAIBeforeBackground && this.aiPose) {
       try { this.aiPose.stop(); } catch (_) {}
     }
-    if (this.voice && this.voice.isListening && typeof this.voice.stop === 'function') {
-      try { this.voice.stop(); } catch (_) {}
+    this._wasVoiceActiveBeforeBackground = !!(this.voice && this.voice.isListening && !this.voice.userExplicitStop);
+    if (this._wasVoiceActiveBeforeBackground && typeof this.voice.stop === 'function') {
+      try {
+        this.voice.stop();
+        this.voice.userExplicitStop = false;
+      } catch (_) {}
     }
   }
 
@@ -284,6 +321,10 @@ export class TaserApp {
       }
     }
     this._wasLiveAIBeforeBackground = false;
+    if (this._wasVoiceActiveBeforeBackground && this.voice && !this.voice.isListening && !this.voice.userExplicitStop) {
+      this.voice.start({ autoStart: true }).catch(() => {});
+    }
+    this._wasVoiceActiveBeforeBackground = false;
     if (typeof this.bindRenderLoop === 'function' && !this._webglContextLost) {
       this.bindRenderLoop(false);
     }

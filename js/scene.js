@@ -192,7 +192,7 @@ export class TaserScene {
     this.renderer.setClearColor(0x0b0f17, 1);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMappingExposure = 1.12;
     this.renderer.xr.enabled = true;
 
     if (!this.isSoftwareGl) {
@@ -207,34 +207,48 @@ export class TaserScene {
     const roomEnv = new RoomEnvironment();
     this._envRenderTarget = this.pmremGenerator.fromScene(roomEnv, 0.04);
     this.scene.environment = this._envRenderTarget.texture;
+    if ('environmentIntensity' in this.scene) {
+      this.scene.environmentIntensity = 0.92;
+    }
     roomEnv.dispose();
     this.pmremGenerator.dispose();
     this.pmremGenerator = null;
 
-    // 3-Point Tactical Studio Lighting: Cool Hemisphere Fill + Warm Key + Rim Separation
-    const hemiLight = new THREE.HemisphereLight(0x9bc4f2, 0x161a24, 0.72);
+    // 3-Point Tactical Studio Lighting + Overhead Arena Bay Pool
+    const hemiLight = new THREE.HemisphereLight(0xa6ccf5, 0x1a202c, 0.78);
     hemiLight.position.set(0, 12, 0);
     this.scene.add(hemiLight);
 
-    const dirLight = new THREE.DirectionalLight(0xfff4e0, 2.25);
-    dirLight.position.set(4.5, 9.5, 6.5);
+    const dirLight = new THREE.DirectionalLight(0xfff3df, 2.45);
+    dirLight.position.set(4.2, 9.2, 6.2);
     if (!this.isSoftwareGl) {
       dirLight.castShadow = true;
-      dirLight.shadow.camera.top = 3.2;
-      dirLight.shadow.camera.bottom = -3.2;
-      dirLight.shadow.camera.left = -3.2;
-      dirLight.shadow.camera.right = 3.2;
-      dirLight.shadow.camera.near = 0.1;
-      dirLight.shadow.camera.far = 36;
-      dirLight.shadow.bias = -0.0005;
-      dirLight.shadow.normalBias = 0.02;
+      const shadowRes = isMobileDevice ? 1024 : 2048;
+      dirLight.shadow.mapSize.set(shadowRes, shadowRes);
+      dirLight.shadow.radius = 3;
+      dirLight.shadow.camera.top = 4.4;
+      dirLight.shadow.camera.bottom = -4.4;
+      dirLight.shadow.camera.left = -4.4;
+      dirLight.shadow.camera.right = 4.4;
+      dirLight.shadow.camera.near = 0.5;
+      dirLight.shadow.camera.far = 28;
+      dirLight.shadow.bias = -0.0004;
+      dirLight.shadow.normalBias = 0.022;
     }
     this.dirLight = dirLight;
     this.scene.add(dirLight);
 
-    const rimLight = new THREE.DirectionalLight(0x5da9ff, 0.85);
-    rimLight.position.set(-4.0, 5.5, -6.5);
+    const rimLight = new THREE.DirectionalLight(0x6cb8ff, 0.95);
+    rimLight.position.set(-4.2, 5.2, -6.4);
     this.scene.add(rimLight);
+
+    // Overhead indoor range bay spotlight pooling realistic crisp light on target & floor lane
+    const overheadSpot = new THREE.SpotLight(0xedf5ff, 14.0, 18.0, Math.PI / 3.1, 0.72, 1.75);
+    overheadSpot.position.set(0, 4.35, 0.85);
+    overheadSpot.target.position.set(0, 0.85, 0);
+    this.scene.add(overheadSpot);
+    this.scene.add(overheadSpot.target);
+    this.overheadSpot = overheadSpot;
 
     // Tactical Target Group
     this.taserGroup = new THREE.Group();
@@ -247,6 +261,15 @@ export class TaserScene {
     this.taserModel = new THREE.Group();
     this.taserModel.name = 'Taser7_FirstPersonModel';
     this.scene.add(this.taserModel);
+
+    // Real 3D weapon-mounted LED tactical flashlight cone (lights mannequin & floor when LED is ON)
+    const fpsFlashlight = new THREE.SpotLight(0xfff9eb, 0.0, 14.0, Math.PI / 5.4, 0.68, 1.55);
+    fpsFlashlight.position.set(0.10, -0.14, -0.44);
+    fpsFlashlight.target.position.set(0.0, -0.04, -5.0);
+    fpsFlashlight.visible = false;
+    this.taserModel.add(fpsFlashlight);
+    this.taserModel.add(fpsFlashlight.target);
+    this.fpsFlashlightSpot = fpsFlashlight;
 
     // Composite Procedural Dummy Mannequin (Fallback + Zones)
     this.setupFallbackMannequin();
@@ -867,12 +890,12 @@ export class TaserScene {
     this.placementGround.name = 'Environment';
     this.scene.add(this.placementGround);
 
-    // Subtle dark tactical floor grid for 3D depth perception when walking around on desktop (hidden in AR/WebXR)
+    // Subtle dark tactical floor grid (kept faint so the PBR concrete floor texture & markings stay prominent)
     this.floorGrid = new THREE.GridHelper(16, 32, 0x2b3545, 0x151a24);
     this.floorGrid.position.y = 0.002;
     this.floorGrid.name = 'TacticalFloorGrid';
     this.floorGrid.material.transparent = true;
-    this.floorGrid.material.opacity = 0.45;
+    this.floorGrid.material.opacity = 0.14;
     this.scene.add(this.floorGrid);
 
     // Rensa eventuell tidigare markörring så att endast EN enda reticle instansieras i scenen
@@ -1024,17 +1047,64 @@ export class TaserScene {
           if (c.isMesh) meshCount++;
         });
 
-        // Matte materials (high roughness so it looks like matte rubber/plastic police training dummy)
-        const greenTrainingMat = new THREE.MeshStandardMaterial({
-          color: 0x219653, // Tactical Training Green
-          roughness: 0.88,
-          metalness: 0.05
+        // Procedural molded ballistic-rubber micro-grain bump texture for realistic police training dummy skin
+        let dummyBumpTex = null;
+        if (typeof document !== 'undefined') {
+          const bCanvas = document.createElement('canvas');
+          bCanvas.width = 256;
+          bCanvas.height = 256;
+          const bCtx = bCanvas.getContext('2d');
+          if (bCtx) {
+            const img = bCtx.createImageData(256, 256);
+            const d = img.data;
+            for (let i = 0; i < 256 * 256; i++) {
+              const x = i & 255;
+              const y = i >> 8;
+              const h1 = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453;
+              const h2 = Math.sin((x >> 1) * 39.346 + (y >> 1) * 11.135) * 24634.6345;
+              const n = (h1 - Math.floor(h1)) * 0.55 + (h2 - Math.floor(h2)) * 0.45;
+              const v = Math.floor(108 + n * 42);
+              d[i * 4] = v;
+              d[i * 4 + 1] = v;
+              d[i * 4 + 2] = v;
+              d[i * 4 + 3] = 255;
+            }
+            bCtx.putImageData(img, 0, 0);
+            dummyBumpTex = new THREE.CanvasTexture(bCanvas);
+            dummyBumpTex.wrapS = THREE.RepeatWrapping;
+            dummyBumpTex.wrapT = THREE.RepeatWrapping;
+            dummyBumpTex.repeat.set(8, 8);
+          }
+        }
+
+        // Physical molded-elastomer materials (tactile police training dummy with subtle sheen & micro-grain)
+        const PhysicalMat = THREE.MeshPhysicalMaterial || THREE.MeshStandardMaterial;
+        const greenTrainingMat = new PhysicalMat({
+          color: 0x1e8e4c, // Tactical Training Green
+          roughness: 0.76,
+          metalness: 0.04,
+          clearcoat: 0.14,
+          clearcoatRoughness: 0.62,
+          sheen: 0.18,
+          sheenRoughness: 0.75,
+          sheenColor: new THREE.Color(0xcbd5e1),
+          bumpMap: dummyBumpTex,
+          bumpScale: dummyBumpTex ? 0.0022 : 0,
+          envMapIntensity: 0.85
         });
 
-        const yellowDangerMat = new THREE.MeshStandardMaterial({
-          color: 0xf1c40f, // Safety Yellow
-          roughness: 0.85,
-          metalness: 0.05
+        const yellowDangerMat = new PhysicalMat({
+          color: 0xeab308, // Safety Yellow
+          roughness: 0.74,
+          metalness: 0.04,
+          clearcoat: 0.16,
+          clearcoatRoughness: 0.58,
+          sheen: 0.16,
+          sheenRoughness: 0.72,
+          sheenColor: new THREE.Color(0xfef3c7),
+          bumpMap: dummyBumpTex,
+          bumpScale: dummyBumpTex ? 0.0022 : 0,
+          envMapIntensity: 0.85
         });
 
         // Sanitize bone names and configure mesh materials directly on the 3D model
@@ -1062,20 +1132,16 @@ export class TaserScene {
               }
             } else {
               // CASE B: Monolithic SkinnedMesh (e.g. Unreal Engine Retopology Mannequin)
-              // Paint anatomical target zones directly into the mesh geometry via vertex colors,
-              // precisely matching the Taser 7 training target (image_9ab5cc6f.png):
-              // 1. Head & Neck: Crown down to the neck base.
-              // 2. Upper Chest / Cardiac Triangle: Strictly the upper chest between nipples and below collar,
-              //    completely leaving shoulders, deltoids, and entire abdomen/belly GREEN.
-              // 3. Groin: Compact pubic triangle cup, leaving hips, flanks, and thighs GREEN.
+              // Paint anatomical target zones + subtle baked anatomical crevice AO directly into vertex colors
               const geometry = child.geometry;
               if (geometry && geometry.attributes && geometry.attributes.position) {
                 const pos = geometry.attributes.position;
+                const norm = geometry.attributes.normal || null;
                 const count = pos.count;
                 const colors = new Float32Array(count * 3);
 
-                const greenR = 0.129, greenG = 0.588, greenB = 0.325; // #219653 (Tactical Training Green)
-                const yellowR = 0.945, yellowG = 0.768, yellowB = 0.059; // #f1c40f (Safety Yellow)
+                const greenR = 0.118, greenG = 0.556, greenB = 0.298; // #1e8e4c (Tactical Training Green)
+                const yellowR = 0.918, yellowG = 0.702, yellowB = 0.031; // #eab308 (Safety Yellow)
 
                 for (let i = 0; i < count; i++) {
                   const x = pos.getX(i);
@@ -1083,40 +1149,53 @@ export class TaserScene {
                   const z = pos.getZ(i);
 
                   // 1. Head & Neck:
-                  // Head crown down to neck. Neck tapers into clavicle notch (|x| < 8.5cm, |z| < 9cm).
                   const isHead = (y > 156) || (y >= 147 && y <= 156 && Math.abs(x) < 8.5 && Math.abs(z) < 9.0);
 
                   // 2. Upper Chest / Cardiac Triangle (Taser 7 target bib):
-                  // Strictly upper chest: y between 127 and 147 cm.
-                  // Width stays medial to the shoulder deltoids (half-width <= 11.0cm).
-                  // Front chest only: z > 4.0cm.
-                  // Shoulders (|x| > 11.5cm) and entire abdomen (y < 127cm) are 100% GREEN!
                   const chestHalfWidth = (y > 143) ? 8.5 : ((y > 132) ? 11.0 : 8.5);
                   const isChest = (y >= 127 && y < 147 && Math.abs(x) < chestHalfWidth && z > 4.0);
 
                   // 3. Groin / Pubic cup:
-                  // Small compact patch centered strictly at the groin (y between 80 and 89 cm, |x| < 4.2 cm, z > 3.5 cm).
-                  // Hips, pelvis flanks, and thighs are 100% GREEN!
                   const isGroin = (y >= 80 && y <= 89 && Math.abs(x) < 4.2 && z > 3.5);
 
+                  // Subtle anatomical ambient occlusion (crevices: under chin, underarms, inner legs, feet grounding)
+                  let ao = 1.0;
+                  if (y < 14) ao *= 0.76 + (y / 14) * 0.24; // Subtle floor contact darkening at ankles/soles
+                  if (y >= 146 && y <= 156 && Math.abs(x) < 8.5) ao *= 0.86; // Neck/under-chin crease
+                  if (y >= 122 && y <= 140 && Math.abs(x) > 13 && Math.abs(x) < 22) ao *= 0.85; // Underarm cavity
+                  if (y >= 40 && y <= 82 && Math.abs(x) < 6.5) ao *= 0.84; // Inner thigh / knee crease
+                  if (norm) {
+                    const ny = norm.getY(i);
+                    // Slight realistic top-lit bounce gradient without flattening crevices
+                    ao *= (0.93 + Math.max(-0.5, Math.min(0.6, ny)) * 0.10);
+                  }
+
                   if (isHead || isChest || isGroin) {
-                    colors[i * 3] = yellowR;
-                    colors[i * 3 + 1] = yellowG;
-                    colors[i * 3 + 2] = yellowB;
+                    colors[i * 3] = Math.min(1, yellowR * ao);
+                    colors[i * 3 + 1] = Math.min(1, yellowG * ao);
+                    colors[i * 3 + 2] = Math.min(1, yellowB * ao);
                   } else {
-                    colors[i * 3] = greenR;
-                    colors[i * 3 + 1] = greenG;
-                    colors[i * 3 + 2] = greenB;
+                    colors[i * 3] = Math.min(1, greenR * ao);
+                    colors[i * 3 + 1] = Math.min(1, greenG * ao);
+                    colors[i * 3 + 2] = Math.min(1, greenB * ao);
                   }
                 }
 
                 geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
               }
 
-              child.material = new THREE.MeshStandardMaterial({
+              child.material = new PhysicalMat({
                 vertexColors: true,
-                roughness: 0.88, // Matt plast/gummi
-                metalness: 0.05
+                roughness: 0.76,
+                metalness: 0.04,
+                clearcoat: 0.14,
+                clearcoatRoughness: 0.62,
+                sheen: 0.18,
+                sheenRoughness: 0.75,
+                sheenColor: new THREE.Color(0xcbd5e1),
+                bumpMap: dummyBumpTex,
+                bumpScale: dummyBumpTex ? 0.0022 : 0,
+                envMapIntensity: 0.85
               });
               child.name = 'Godkand_Zon';
             }
@@ -3069,9 +3148,16 @@ export class TaserScene {
     if (this.placementGround) {
       this.placementGround.visible = !isLightProfile;
     }
-    // Skip expensive PMREM cubemap IBL shader lookup on matte dummy in mobile WebXR AR
+    // Skip expensive PMREM cubemap IBL shader lookup & indoor hall spotlights in mobile WebXR AR
     if (this.scene && this._envRenderTarget) {
       this.scene.environment = nextProfile === 'ar' ? null : this._envRenderTarget.texture;
+    }
+    if (this.overheadSpot) {
+      this.overheadSpot.visible = nextProfile !== 'ar';
+    }
+    if (this.fpsFlashlightSpot && nextProfile === 'ar') {
+      this.fpsFlashlightSpot.visible = false;
+      this.fpsFlashlightSpot.intensity = 0;
     }
     if (isLightProfile) {
       if (this.floorGrid) this.floorGrid.visible = false;
@@ -3778,77 +3864,166 @@ export class TaserScene {
   setupTrainingRange() {
     this.trainingRangeGroup = new THREE.Group();
     this.trainingRangeGroup.name = 'TacticalTrainingHall';
+    const maxAniso = this.renderer ? this.renderer.capabilities.getMaxAnisotropy() : 4;
 
-    // 1. Procedural Tactical Concrete Floor Texture with painted TASER 7 Range Rings (1.2m CQ, 3.5m SO, 5.0m, 7.6m MAX)
-    const size = 1024;
+    // 1. Procedural PBR Epoxy-Sealed Tactical Concrete Floor (Color + Roughness + Bump Maps)
+    const size = this.isMobileDevice ? 1024 : 2048;
     const canvas = document.createElement('canvas');
     canvas.width = size;
     canvas.height = size;
     const ctx = canvas.getContext('2d');
+
+    const roughCanvas = document.createElement('canvas');
+    roughCanvas.width = 512;
+    roughCanvas.height = 512;
+    const rCtx = roughCanvas.getContext('2d');
+
+    const bumpCanvas = document.createElement('canvas');
+    bumpCanvas.width = 512;
+    bumpCanvas.height = 512;
+    const bCtx = bumpCanvas.getContext('2d');
+
     const cx = size / 2;
     const cy = size / 2;
-    const floorSizeMeters = 20;
+    const floorSizeMeters = 22;
     const pxPerMeter = size / floorSizeMeters;
 
-    // Matte slate concrete base with subtle radial arena gradient
-    const bgGrad = ctx.createRadialGradient(cx, cy, 40, cx, cy, size * 0.52);
-    bgGrad.addColorStop(0, '#1c222e');
-    bgGrad.addColorStop(0.55, '#141923');
-    bgGrad.addColorStop(1, '#0b0f17');
+    // Concrete slab base with realistic arena illumination falloff
+    const bgGrad = ctx.createRadialGradient(cx, cy, size * 0.04, cx, cy, size * 0.54);
+    bgGrad.addColorStop(0, '#252d3b');
+    bgGrad.addColorStop(0.45, '#1a202c');
+    bgGrad.addColorStop(1, '#0c1018');
     ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, size, size);
 
-    // Subtle concrete micro-grain tiles
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.035)';
-    ctx.lineWidth = 1;
-    const tileStep = pxPerMeter * 1.0;
-    for (let x = 0; x <= size; x += tileStep) {
-      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, size); ctx.stroke();
+    // Procedural aggregate concrete grain & subtle epoxy mottling
+    for (let i = 0; i < 4200; i++) {
+      const h1 = Math.sin(i * 12.9898) * 43758.5453;
+      const h2 = Math.sin(i * 78.233 + 1.7) * 24634.6345;
+      const fx = (h1 - Math.floor(h1)) * size;
+      const fy = (h2 - Math.floor(h2)) * size;
+      const rad = 2 + (i % 9) * (size / 1024);
+      const bright = (i & 1) === 0;
+      ctx.fillStyle = bright ? 'rgba(220, 232, 250, 0.024)' : 'rgba(4, 7, 12, 0.05)';
+      ctx.fillRect(fx, fy, rad, rad);
     }
-    for (let y = 0; y <= size; y += tileStep) {
+
+    // Subtle training boot scuff tracks along central firing lane
+    ctx.save();
+    for (let s = 0; s < 28; s++) {
+      const sx = cx + ((Math.sin(s * 7.3) * 1.15) * pxPerMeter);
+      const sy = cy + (0.9 + (s * 0.24)) * pxPerMeter;
+      ctx.fillStyle = 'rgba(7, 10, 15, 0.16)';
+      ctx.beginPath();
+      ctx.ellipse(sx, sy, 4 * (size / 1024), 11 * (size / 1024), Math.sin(s) * 0.3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // Concrete expansion joints (2m × 2m slabs with dark bevel + subtle highlight lip)
+    const slabStep = pxPerMeter * 2.0;
+    for (let x = 0; x <= size; x += slabStep) {
+      ctx.strokeStyle = 'rgba(4, 6, 10, 0.45)';
+      ctx.lineWidth = 2 * (size / 1024);
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, size); ctx.stroke();
+      ctx.strokeStyle = 'rgba(200, 215, 240, 0.05)';
+      ctx.lineWidth = 1 * (size / 1024);
+      ctx.beginPath(); ctx.moveTo(x + 2, 0); ctx.lineTo(x + 2, size); ctx.stroke();
+    }
+    for (let y = 0; y <= size; y += slabStep) {
+      ctx.strokeStyle = 'rgba(4, 6, 10, 0.45)';
+      ctx.lineWidth = 2 * (size / 1024);
       ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(size, y); ctx.stroke();
+      ctx.strokeStyle = 'rgba(200, 215, 240, 0.05)';
+      ctx.lineWidth = 1 * (size / 1024);
+      ctx.beginPath(); ctx.moveTo(0, y + 2); ctx.lineTo(size, y + 2); ctx.stroke();
     }
 
     // Painted tactical range distance circles (no RingGeometry — drawn directly on procedural floor texture!)
     const rings = [
-      { m: 1.2, label: '1.2M CQ MIN', color: 'rgba(252, 190, 0, 0.42)', dash: [8, 6] },
-      { m: 3.5, label: '3.5M SO 3.5°', color: 'rgba(56, 189, 248, 0.42)', dash: [10, 6] },
-      { m: 5.0, label: '5.0M', color: 'rgba(148, 163, 184, 0.28)', dash: [6, 8] },
-      { m: 7.6, label: '7.6M MAX (25 FT)', color: 'rgba(239, 68, 68, 0.48)', dash: [] }
+      { m: 1.2, label: '1.2M CQ MIN', color: 'rgba(252, 190, 0, 0.56)', dash: [10, 7] },
+      { m: 3.5, label: '3.5M SO 3.5°', color: 'rgba(56, 189, 248, 0.52)', dash: [12, 7] },
+      { m: 5.0, label: '5.0M', color: 'rgba(148, 163, 184, 0.36)', dash: [8, 9] },
+      { m: 7.6, label: '7.6M MAX (25 FT)', color: 'rgba(239, 68, 68, 0.62)', dash: [] }
     ];
-    ctx.font = 'bold 18px monospace';
+    const scaleRatio = size / 1024;
+    ctx.font = `bold ${Math.round(18 * scaleRatio)}px monospace`;
     ctx.textAlign = 'center';
     rings.forEach((r) => {
       const rad = r.m * pxPerMeter;
       ctx.save();
       ctx.strokeStyle = r.color;
-      ctx.lineWidth = r.m === 7.6 ? 3 : 2;
-      ctx.setLineDash(r.dash);
+      ctx.lineWidth = (r.m === 7.6 ? 3.5 : 2.2) * scaleRatio;
+      ctx.setLineDash(r.dash.map((v) => v * scaleRatio));
       ctx.beginPath();
       ctx.arc(cx, cy, rad, 0, Math.PI * 2);
       ctx.stroke();
       ctx.setLineDash([]);
       ctx.fillStyle = r.color;
-      ctx.fillText(r.label, cx, cy + rad - 6);
+      ctx.fillText(r.label, cx, cy + rad - 7 * scaleRatio);
       ctx.restore();
     });
 
-    // Center firing lane guideline
-    ctx.strokeStyle = 'rgba(252, 190, 0, 0.18)';
-    ctx.lineWidth = 2;
+    // Center firing lane guideline + tactical lane boundary hashes
+    ctx.strokeStyle = 'rgba(252, 190, 0, 0.24)';
+    ctx.lineWidth = 2.2 * scaleRatio;
     ctx.beginPath();
     ctx.moveTo(cx, cy + 0.5 * pxPerMeter);
     ctx.lineTo(cx, cy + 7.6 * pxPerMeter);
     ctx.stroke();
 
+    // Roughness & Bump maps (semi-gloss sealed epoxy concrete with rougher scuffed patches + recessed slab seams)
+    if (rCtx && bCtx) {
+      rCtx.fillStyle = '#9e9e9e'; // ~0.62 base epoxy satin sheen
+      rCtx.fillRect(0, 0, 512, 512);
+      bCtx.fillStyle = '#808080';
+      bCtx.fillRect(0, 0, 512, 512);
+
+      for (let i = 0; i < 2400; i++) {
+        const h1 = Math.sin(i * 19.19) * 43758.5453;
+        const h2 = Math.sin(i * 91.73) * 19134.1234;
+        const rx = (h1 - Math.floor(h1)) * 512;
+        const ry = (h2 - Math.floor(h2)) * 512;
+        const rv = 115 + ((i * 29) % 105); // varied glossy-to-matte concrete wear
+        rCtx.fillStyle = `rgb(${rv},${rv},${rv})`;
+        rCtx.fillRect(rx, ry, 4 + (i % 10), 4 + (i % 10));
+
+        const bv = 104 + ((i * 43) % 48);
+        bCtx.fillStyle = `rgb(${bv},${bv},${bv})`;
+        bCtx.fillRect(rx, ry, 2, 2);
+      }
+      // Slab joints in bump & roughness maps
+      const mapSlab = (512 / floorSizeMeters) * 2.0;
+      rCtx.strokeStyle = '#ececec';
+      bCtx.strokeStyle = '#303030';
+      rCtx.lineWidth = 2;
+      bCtx.lineWidth = 2;
+      for (let p = 0; p <= 512; p += mapSlab) {
+        rCtx.beginPath(); rCtx.moveTo(p, 0); rCtx.lineTo(p, 512); rCtx.stroke();
+        rCtx.beginPath(); rCtx.moveTo(0, p); rCtx.lineTo(512, p); rCtx.stroke();
+        bCtx.beginPath(); bCtx.moveTo(p, 0); bCtx.lineTo(p, 512); bCtx.stroke();
+        bCtx.beginPath(); bCtx.moveTo(0, p); bCtx.lineTo(512, p); bCtx.stroke();
+      }
+    }
+
     const floorTex = new THREE.CanvasTexture(canvas);
     floorTex.colorSpace = THREE.SRGBColorSpace;
-    floorTex.anisotropy = this.renderer ? this.renderer.capabilities.getMaxAnisotropy() : 4;
+    floorTex.anisotropy = maxAniso;
+
+    const floorRoughTex = new THREE.CanvasTexture(roughCanvas);
+    floorRoughTex.anisotropy = maxAniso;
+
+    const floorBumpTex = new THREE.CanvasTexture(bumpCanvas);
+    floorBumpTex.anisotropy = maxAniso;
 
     const floorMat = new THREE.MeshStandardMaterial({
       map: floorTex,
-      roughness: 0.86,
-      metalness: 0.08,
+      roughnessMap: floorRoughTex,
+      bumpMap: floorBumpTex,
+      bumpScale: 0.012,
+      roughness: 0.92,
+      metalness: 0.10,
+      envMapIntensity: 0.9,
       polygonOffset: true,
       polygonOffsetFactor: 1,
       polygonOffsetUnits: 1
@@ -3860,63 +4035,230 @@ export class TaserScene {
     floorMesh.name = 'TacticalRangeFloor';
     this.trainingRangeGroup.add(floorMesh);
 
-    // 2. Architectural Indoor Training Hall Perimeter (matte columns + subtle backstop bay accent)
-    const wallMat = new THREE.MeshStandardMaterial({ color: 0x121722, roughness: 0.88, metalness: 0.14 });
-    const trimMat = new THREE.MeshStandardMaterial({ color: 0x242c3b, roughness: 0.55, metalness: 0.35 });
-    const accentMat = new THREE.MeshBasicMaterial({ color: 0xfcbe00 });
-    const lightStripMat = new THREE.MeshBasicMaterial({ color: 0xdbeafe });
+    // 2. Procedural Ribbed Ballistic Acoustic Baffle Texture for Backstop & Side Walls
+    const wallCanvas = document.createElement('canvas');
+    wallCanvas.width = 512;
+    wallCanvas.height = 512;
+    const wCtx = wallCanvas.getContext('2d');
+    const wallBumpCanvas = document.createElement('canvas');
+    wallBumpCanvas.width = 512;
+    wallBumpCanvas.height = 512;
+    const wbCtx = wallBumpCanvas.getContext('2d');
 
-    const wallRadius = 11.2;
-    const pillarCount = 8;
-    const pillarGeo = new THREE.BoxGeometry(0.45, 4.4, 0.45);
-    const stripGeo = new THREE.BoxGeometry(2.8, 0.05, 0.08);
-    for (let i = 0; i < pillarCount; i++) {
-      const ang = (i / pillarCount) * Math.PI * 2 + Math.PI / 8;
-      const px = Math.sin(ang) * wallRadius;
-      const pz = Math.cos(ang) * wallRadius;
-      const pillar = new THREE.Mesh(pillarGeo, trimMat);
-      pillar.position.set(px, 2.2, pz);
-      pillar.lookAt(0, 2.2, 0);
-      this.trainingRangeGroup.add(pillar);
+    if (wCtx && wbCtx) {
+      // Lower concrete dado (bottom 35%) + upper ribbed acoustic ballistic panels
+      wCtx.fillStyle = '#151b26';
+      wCtx.fillRect(0, 0, 512, 512);
+      wCtx.fillStyle = '#1d2432';
+      wCtx.fillRect(0, 340, 512, 172);
+      wbCtx.fillStyle = '#808080';
+      wbCtx.fillRect(0, 0, 512, 512);
 
-      const band = new THREE.Mesh(new THREE.BoxGeometry(0.47, 0.06, 0.47), accentMat);
-      band.position.set(px, 1.15, pz);
-      band.lookAt(0, 1.15, 0);
-      this.trainingRangeGroup.add(band);
+      // Vertical ballistic rubber ribs
+      for (let x = 0; x < 512; x += 16) {
+        wCtx.fillStyle = 'rgba(255,255,255,0.035)';
+        wCtx.fillRect(x, 0, 7, 336);
+        wCtx.fillStyle = 'rgba(0,0,0,0.28)';
+        wCtx.fillRect(x + 12, 0, 4, 336);
+
+        wbCtx.fillStyle = '#b4b4b4';
+        wbCtx.fillRect(x, 0, 8, 336);
+        wbCtx.fillStyle = '#404040';
+        wbCtx.fillRect(x + 11, 0, 5, 336);
+      }
+      // Subtle concrete horizontal form lines on lower dado
+      wCtx.strokeStyle = 'rgba(0,0,0,0.32)';
+      wCtx.lineWidth = 3;
+      wCtx.beginPath(); wCtx.moveTo(0, 340); wCtx.lineTo(512, 340); wCtx.stroke();
+      wCtx.beginPath(); wCtx.moveTo(0, 426); wCtx.lineTo(512, 426); wCtx.stroke();
     }
 
-    // Backstop baffle panel behind mannequin + overhead light strips for realistic range reflections
-    const backWall = new THREE.Mesh(new THREE.BoxGeometry(11.5, 4.4, 0.25), wallMat);
-    backWall.position.set(0, 2.2, -9.8);
+    const wallTex = new THREE.CanvasTexture(wallCanvas);
+    wallTex.colorSpace = THREE.SRGBColorSpace;
+    wallTex.wrapS = THREE.RepeatWrapping;
+    wallTex.wrapT = THREE.ClampToEdgeWrapping;
+    wallTex.repeat.set(3, 1);
+    wallTex.anisotropy = maxAniso;
+
+    const wallBumpTex = new THREE.CanvasTexture(wallBumpCanvas);
+    wallBumpTex.wrapS = THREE.RepeatWrapping;
+    wallBumpTex.wrapT = THREE.ClampToEdgeWrapping;
+    wallBumpTex.repeat.set(3, 1);
+
+    // Architectural Indoor Police Tactical Training Hall Materials
+    const wallMat = new THREE.MeshStandardMaterial({
+      map: wallTex,
+      bumpMap: wallBumpTex,
+      bumpScale: 0.025,
+      roughness: 0.84,
+      metalness: 0.14
+    });
+    const steelColumnMat = new THREE.MeshStandardMaterial({
+      color: 0x263042,
+      roughness: 0.42,
+      metalness: 0.68
+    });
+    const darkSteelMat = new THREE.MeshStandardMaterial({
+      color: 0x161c26,
+      roughness: 0.52,
+      metalness: 0.58
+    });
+    const concreteCurbMat = new THREE.MeshStandardMaterial({
+      color: 0x2d3544,
+      roughness: 0.88,
+      metalness: 0.06
+    });
+    const accentMat = new THREE.MeshStandardMaterial({
+      color: 0xfcbe00,
+      roughness: 0.42,
+      metalness: 0.12,
+      emissive: 0x3a2800,
+      emissiveIntensity: 0.25
+    });
+    const lightStripMat = new THREE.MeshStandardMaterial({
+      color: 0xf8fbff,
+      emissive: 0xdbeafe,
+      emissiveIntensity: 1.65,
+      roughness: 0.15,
+      metalness: 0.05
+    });
+
+    // Backstop ballistic baffle wall behind mannequin + concrete safety curb + yellow hazard line
+    const backWall = new THREE.Mesh(new THREE.BoxGeometry(14.8, 4.6, 0.35), wallMat);
+    backWall.position.set(0, 2.3, -9.8);
+    backWall.receiveShadow = true;
     this.trainingRangeGroup.add(backWall);
 
-    const yellowStripe = new THREE.Mesh(new THREE.BoxGeometry(11.2, 0.07, 0.04), accentMat);
-    yellowStripe.position.set(0, 1.15, -9.65);
+    const backCurb = new THREE.Mesh(new THREE.BoxGeometry(14.6, 0.24, 0.45), concreteCurbMat);
+    backCurb.position.set(0, 0.12, -9.55);
+    backCurb.receiveShadow = true;
+    this.trainingRangeGroup.add(backCurb);
+
+    const yellowStripe = new THREE.Mesh(new THREE.BoxGeometry(14.4, 0.075, 0.04), accentMat);
+    yellowStripe.position.set(0, 1.38, -9.61);
     this.trainingRangeGroup.add(yellowStripe);
 
-    [-3.2, 0, 3.2].forEach((zPos) => {
-      const overhead = new THREE.Mesh(stripGeo, lightStripMat);
-      overhead.position.set(0, 4.2, zPos);
-      this.trainingRangeGroup.add(overhead);
+    // Side acoustic concrete walls enclosing the training hall at x = ±7.2m
+    const sideWallGeo = new THREE.BoxGeometry(0.32, 4.6, 20.0);
+    const sideStripeGeo = new THREE.BoxGeometry(0.04, 0.075, 19.6);
+    [-7.25, 7.25].forEach((sideX) => {
+      const sWall = new THREE.Mesh(sideWallGeo, wallMat);
+      sWall.position.set(sideX, 2.3, 0.0);
+      sWall.receiveShadow = true;
+      this.trainingRangeGroup.add(sWall);
+
+      const sStripe = new THREE.Mesh(sideStripeGeo, accentMat);
+      sStripe.position.set(sideX > 0 ? sideX - 0.17 : sideX + 0.17, 1.38, 0.0);
+      this.trainingRangeGroup.add(sStripe);
+    });
+
+    // Structural Steel I-Beam Columns with bolted floor base plates + Overhead Ceiling Trusses & LED Bays
+    const colGeo = new THREE.BoxGeometry(0.26, 4.6, 0.28);
+    const basePlateGeo = new THREE.BoxGeometry(0.46, 0.05, 0.48);
+    const trussGeo = new THREE.BoxGeometry(14.6, 0.22, 0.22);
+    const fixtureHousingGeo = new THREE.BoxGeometry(2.95, 0.09, 0.36);
+    const diffuserGeo = new THREE.BoxGeometry(2.8, 0.03, 0.26);
+
+    [-7.0, -3.2, 0.6, 4.4, 8.2].forEach((zPos) => {
+      [-6.95, 6.95].forEach((sideX) => {
+        const col = new THREE.Mesh(colGeo, steelColumnMat);
+        col.position.set(sideX, 2.3, zPos);
+        col.castShadow = false;
+        col.receiveShadow = true;
+        this.trainingRangeGroup.add(col);
+
+        const base = new THREE.Mesh(basePlateGeo, darkSteelMat);
+        base.position.set(sideX, 0.025, zPos);
+        this.trainingRangeGroup.add(base);
+
+        const colBand = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.08, 0.30), accentMat);
+        colBand.position.set(sideX, 1.38, zPos);
+        this.trainingRangeGroup.add(colBand);
+      });
+
+      const truss = new THREE.Mesh(trussGeo, darkSteelMat);
+      truss.position.set(0, 4.46, zPos);
+      this.trainingRangeGroup.add(truss);
+
+      // Overhead industrial LED light fixture housing + glowing diffuser
+      if (zPos >= -6.5 && zPos <= 5.5) {
+        const housing = new THREE.Mesh(fixtureHousingGeo, darkSteelMat);
+        housing.position.set(0, 4.30, zPos);
+        this.trainingRangeGroup.add(housing);
+
+        const diffuser = new THREE.Mesh(diffuserGeo, lightStripMat);
+        diffuser.position.set(0, 4.24, zPos);
+        this.trainingRangeGroup.add(diffuser);
+      }
+    });
+
+    // Side Tactical Cover Props (well outside central firing lane so zero target/raycast interference)
+    const barrierBodyGeo = new THREE.BoxGeometry(0.95, 1.15, 0.22);
+    const barrierBaseGeo = new THREE.BoxGeometry(1.05, 0.14, 0.52);
+    const bollardGeo = new THREE.CylinderGeometry(0.085, 0.095, 0.95, 16);
+    const bollardRingGeo = new THREE.CylinderGeometry(0.092, 0.092, 0.09, 16);
+
+    [
+      { x: -4.6, z: -2.6, rotY: 0.24 },
+      { x: 4.6, z: -2.6, rotY: -0.24 }
+    ].forEach((b) => {
+      const barricade = new THREE.Group();
+      const base = new THREE.Mesh(barrierBaseGeo, concreteCurbMat);
+      base.position.y = 0.07;
+      base.castShadow = true;
+      base.receiveShadow = true;
+      barricade.add(base);
+
+      const shield = new THREE.Mesh(barrierBodyGeo, steelColumnMat);
+      shield.position.y = 0.68;
+      shield.castShadow = true;
+      shield.receiveShadow = true;
+      barricade.add(shield);
+
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.07, 0.24), accentMat);
+      stripe.position.y = 1.06;
+      barricade.add(stripe);
+
+      barricade.position.set(b.x, 0, b.z);
+      barricade.rotation.y = b.rotY;
+      this.trainingRangeGroup.add(barricade);
+    });
+
+    [-4.8, 4.8].forEach((bx) => {
+      [2.2, 5.2].forEach((bz) => {
+        const bollard = new THREE.Group();
+        const post = new THREE.Mesh(bollardGeo, darkSteelMat);
+        post.position.y = 0.475;
+        post.castShadow = true;
+        post.receiveShadow = true;
+        bollard.add(post);
+
+        const cap = new THREE.Mesh(bollardRingGeo, accentMat);
+        cap.position.y = 0.80;
+        bollard.add(cap);
+
+        bollard.position.set(bx, 0, bz);
+        this.trainingRangeGroup.add(bollard);
+      });
     });
 
     this.scene.add(this.trainingRangeGroup);
 
-    // 3. Soft radial contact shadow directly beneath the mannequin so it stays grounded
+    // 3. Soft radial contact shadow directly beneath the mannequin so it stays firmly grounded
     const shCanvas = document.createElement('canvas');
     shCanvas.width = 128;
     shCanvas.height = 128;
     const sCtx = shCanvas.getContext('2d');
     const sGrad = sCtx.createRadialGradient(64, 64, 6, 64, 64, 60);
-    sGrad.addColorStop(0, 'rgba(0, 0, 0, 0.62)');
-    sGrad.addColorStop(0.55, 'rgba(0, 0, 0, 0.28)');
+    sGrad.addColorStop(0, 'rgba(0, 0, 0, 0.68)');
+    sGrad.addColorStop(0.55, 'rgba(0, 0, 0, 0.30)');
     sGrad.addColorStop(1, 'rgba(0, 0, 0, 0.0)');
     sCtx.fillStyle = sGrad;
     sCtx.fillRect(0, 0, 128, 128);
     const shadowTex = new THREE.CanvasTexture(shCanvas);
     const contactShadow = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.95, 0.95),
-      new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false, opacity: 0.85 })
+      new THREE.PlaneGeometry(1.02, 1.02),
+      new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false, opacity: 0.88 })
     );
     contactShadow.rotation.x = -Math.PI / 2;
     contactShadow.position.y = 0.006;
@@ -4035,9 +4377,14 @@ export class TaserScene {
     if (this._fpsArmedDot) {
       this._fpsArmedDot.visible = !!(state.hasBattery && !state.isSafe);
     }
+    const ledOn = !!(state.hasBattery && !state.isSafe && state.ledEnabled && !state.stealth);
     if (this._fpsLedMat) {
-      const ledOn = !!(state.hasBattery && !state.isSafe && state.ledEnabled && !state.stealth);
-      this._fpsLedMat.emissiveIntensity = ledOn ? 2.4 : 0.0;
+      this._fpsLedMat.emissiveIntensity = ledOn ? 2.6 : 0.0;
+    }
+    if (this.fpsFlashlightSpot) {
+      const canLight3D = ledOn && this._perfProfile !== 'ar' && !this.isSoftwareGl;
+      this.fpsFlashlightSpot.visible = canLight3D;
+      this.fpsFlashlightSpot.intensity = canLight3D ? 18.0 : 0.0;
     }
 
     // Cartridge bay visuals (Empty vs Loaded vs Fired + Loadout colors: CQ Black / SO Gray / HALT Blue)

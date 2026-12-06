@@ -11,6 +11,8 @@ export class TaserVoice {
     this.isListening = false;
     this.isSupported = false;
     this.userExplicitStop = false;
+    this._pendingAutoStart = false;
+    this._isAutoStarting = false;
     this.restartTimeout = null;
     this._restartAttempts = 0;
 
@@ -43,6 +45,8 @@ export class TaserVoice {
 
       this.recognition.onstart = () => {
         this._restartAttempts = 0;
+        this._pendingAutoStart = false;
+        this._isAutoStarting = false;
         this.notifyStatus(true, 'Lyssnar...');
       };
 
@@ -72,6 +76,13 @@ export class TaserVoice {
 
         if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
           this.isListening = false;
+          const wasAuto = this._isAutoStarting;
+          this._isAutoStarting = false;
+          if (wasAuto) {
+            this._pendingAutoStart = true;
+            this.notifyStatus(false, 'Väntar...');
+            return;
+          }
           this.notifyStatus(false, 'Nekad');
           const inIframe = typeof window !== 'undefined' && window.self !== window.top;
           if (inIframe) {
@@ -143,10 +154,13 @@ export class TaserVoice {
 
   async start(options = {}) {
     if (!this.isSupported || !this.recognition) {
-      this.log("<span style='color:#e74c3c'>Web Speech API stöds inte i denna webbläsare. Använd Chrome eller Safari.</span>");
+      if (!options.autoStart) {
+        this.log("<span style='color:#e74c3c'>Web Speech API stöds inte i denna webbläsare. Använd Chrome eller Safari.</span>");
+      }
       return false;
     }
 
+    const isAutoStart = Boolean(options.autoStart);
     this.userExplicitStop = false;
     this._restartAttempts = 0;
 
@@ -154,16 +168,35 @@ export class TaserVoice {
       return this.ensureActive();
     }
 
-    // Vid automatisk start inuti WebXR hoppar vi över extra getUserMedia-probe för att undvika
-    // ljudkonflikt / transient activation-tapp med WebXR-sessionen; SpeechRecognition begär själv behörighet.
-    if (!options.autoFromXR && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+    let micPermState = 'unknown';
+    if (typeof navigator !== 'undefined' && navigator.permissions && typeof navigator.permissions.query === 'function') {
       try {
-        this.notifyStatus(false, 'Begär mikrofon...');
+        const permStatus = await navigator.permissions.query({ name: 'microphone' });
+        if (permStatus && permStatus.state) micPermState = permStatus.state;
+      } catch (_) {}
+    }
+
+    if (isAutoStart && micPermState === 'denied') {
+      this._pendingAutoStart = false;
+      this.notifyStatus(false, 'Nekad');
+      return false;
+    }
+
+    // Vid automatisk start (autoFromXR eller om mikrofon redan är godkänd) hoppar vi över extra getUserMedia-probe
+    const skipGUMProbe = Boolean(options.autoFromXR) || (isAutoStart && micPermState === 'granted');
+    if (!skipGUMProbe && typeof navigator !== 'undefined' && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+      try {
+        this.notifyStatus(false, isAutoStart ? 'Startar...' : 'Begär mikrofon...');
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
         stream.getTracks().forEach(t => t.stop());
       } catch (permErr) {
         if (permErr && (permErr.name === 'NotAllowedError' || permErr.name === 'PermissionDeniedError')) {
           this.isListening = false;
+          if (isAutoStart) {
+            this._pendingAutoStart = true;
+            this.notifyStatus(false, 'Väntar...');
+            return false;
+          }
           this.notifyStatus(false, 'Nekad');
           const inIframe = typeof window !== 'undefined' && window.self !== window.top;
           if (inIframe) {
@@ -178,12 +211,21 @@ export class TaserVoice {
     }
 
     try {
+      this._isAutoStarting = isAutoStart;
+      this._pendingAutoStart = false;
       this.isListening = true;
       this.recognition.start();
       this.notifyStatus(true, 'Lyssnar...');
       this.log("🎙️ <span style='color:#2ecc71; font-weight:bold;'>Röststyrning aktiv ('sv-SE').</span> Betvinga t.ex.: <i>'Polis, stanna!'</i>, <i>'El, el, el!'</i>, <i>'Släpp kniven!'</i>, <i>'Lägg dig på mage!'</i>, <i>'Händerna på ryggen!'</i>, <i>'Korsa benen!'</i>, <i>'Titta åt höger/vänster!'</i>, <i>'Ner på knä!'</i>, <i>'Händerna upp!'</i>.");
       return true;
     } catch (e) {
+      if (isAutoStart) {
+        this._isAutoStarting = false;
+        this.isListening = false;
+        this._pendingAutoStart = true;
+        this.notifyStatus(false, 'Väntar...');
+        return false;
+      }
       this.isListening = true;
       this.notifyStatus(true, 'Lyssnar...');
       return true;
@@ -192,6 +234,8 @@ export class TaserVoice {
 
   stop() {
     this.userExplicitStop = true;
+    this._pendingAutoStart = false;
+    this._isAutoStarting = false;
     this.isListening = false;
     this._restartAttempts = 0;
     if (this.restartTimeout) {

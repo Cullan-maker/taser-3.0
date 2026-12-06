@@ -528,6 +528,32 @@ test('3D modes render only single 3D green/red laser dots (no duplicate 2D DOM d
   assert.match(sceneJs, /const isStandoffPulse = spreadDeg < 10;/);
 });
 
+test('3D realism PBR upgrades (high-res soft shadows, epoxy concrete PBR, physical TASER 7 & mannequin) and auto-start microphone are wired', () => {
+  const appJs = fs.readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
+  const sceneJs = fs.readFileSync(new URL('../js/scene.js', import.meta.url), 'utf8');
+  const taserModelJs = fs.readFileSync(new URL('../js/taser7-model.js', import.meta.url), 'utf8');
+  const voiceJs = fs.readFileSync(new URL('../js/voice.js', import.meta.url), 'utf8');
+
+  // 3D realism: 2048px soft shadows, overhead bay spotlight, weapon 3D LED spotlight, PBR epoxy floor & acoustic hall
+  assert.match(sceneJs, /dirLight\.shadow\.mapSize\.set\(shadowRes,\s*shadowRes\)/);
+  assert.match(sceneJs, /this\.overheadSpot\s*=\s*overheadSpot/);
+  assert.match(sceneJs, /this\.fpsFlashlightSpot\s*=\s*fpsFlashlight/);
+  assert.match(sceneJs, /roughnessMap:\s*floorRoughTex/);
+  assert.match(sceneJs, /bumpMap:\s*floorBumpTex/);
+  assert.match(sceneJs, /bumpMap:\s*dummyBumpTex/);
+
+  // Sculpted TASER 7 physical PBR micro-grain, brushed metal & OLED cover glass
+  assert.match(taserModelJs, /createPolymerGrainBumpTexture/);
+  assert.match(taserModelJs, /createBrushedMetalBumpTexture/);
+  assert.match(taserModelJs, /Taser7_CID_CoverGlass/);
+
+  // Microphone auto-starts on boot with first-gesture fallback & foreground resume
+  assert.match(appJs, /this\.initAutoStartVoice\(\)/);
+  assert.match(appJs, /this\.voice\.start\(\{\s*autoStart:\s*true\s*\}\)/);
+  assert.match(voiceJs, /const isAutoStart = Boolean\(options\.autoStart\)/);
+  assert.match(indexHtml, /id="btn-voice">🎙️ Röst: Startar\.\.\.<\/button>/);
+});
+
 
 
 

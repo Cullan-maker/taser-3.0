@@ -248,6 +248,57 @@ function createStippleBumpTexture(THREE) {
   return tex;
 }
 
+function createPolymerGrainBumpTexture(THREE) {
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  const img = ctx.createImageData(128, 128);
+  const data = img.data;
+  for (let i = 0; i < 128 * 128; i++) {
+    // Deterministic fine injection-molded glass-filled nylon texture
+    const hash = Math.sin(i * 12.9898 + (i % 128) * 78.233) * 43758.5453;
+    const n = hash - Math.floor(hash);
+    const v = Math.floor(112 + n * 38);
+    data[i * 4] = v;
+    data[i * 4 + 1] = v;
+    data[i * 4 + 2] = v;
+    data[i * 4 + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(6, 6);
+  return tex;
+}
+
+function createBrushedMetalBumpTexture(THREE) {
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  ctx.fillStyle = '#808080';
+  ctx.fillRect(0, 0, 128, 128);
+  for (let y = 0; y < 128; y++) {
+    const shade = 110 + ((y * 37) % 36);
+    ctx.fillStyle = `rgb(${shade},${shade},${shade})`;
+    ctx.fillRect(0, y, 128, 1);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, 4);
+  return tex;
+}
+
 function createSideMarkingTexture(THREE, mirror = false) {
   if (typeof document === 'undefined') return null;
   const canvas = document.createElement('canvas');
@@ -400,60 +451,107 @@ export function buildTaser7WeaponModel(THREE, options = {}) {
   group.frustumCulled = false;
 
   const stippleBump = createStippleBumpTexture(THREE);
+  const polymerGrainBump = createPolymerGrainBumpTexture(THREE);
+  const brushedMetalBump = createBrushedMetalBumpTexture(THREE);
   const leftMarkTex = createSideMarkingTexture(THREE, false);
   const rightMarkTex = createSideMarkingTexture(THREE, true);
 
-  // Authentic PBR Materials with distinct surface roughness hierarchy
-  const yellowPolymerMat = new THREE.MeshStandardMaterial({
+  const PhysicalOrStd = THREE.MeshPhysicalMaterial || THREE.MeshStandardMaterial;
+
+  // Authentic Physical PBR Materials with micro-grain, clearcoat & distinct surface roughness hierarchy
+  const yellowPolymerMat = new PhysicalOrStd({
     color: 0xfcbe00,
-    roughness: 0.34,
-    metalness: 0.07
+    roughness: 0.36,
+    metalness: 0.04,
+    clearcoat: 0.42,
+    clearcoatRoughness: 0.28,
+    bumpMap: polymerGrainBump || null,
+    bumpScale: polymerGrainBump ? 0.00045 : 0,
+    envMapIntensity: 1.18
   });
-  const yellowAccentMat = new THREE.MeshStandardMaterial({
+  const yellowAccentMat = new PhysicalOrStd({
     color: 0xe5a900,
-    roughness: 0.42,
-    metalness: 0.1
+    roughness: 0.44,
+    metalness: 0.06,
+    clearcoat: 0.32,
+    clearcoatRoughness: 0.35,
+    bumpMap: polymerGrainBump || null,
+    bumpScale: polymerGrainBump ? 0.0005 : 0,
+    envMapIntensity: 1.1
   });
-  const mattePolymerMat = new THREE.MeshStandardMaterial({
-    color: 0x171a21,
-    roughness: 0.66,
-    metalness: 0.18
+  const mattePolymerMat = new PhysicalOrStd({
+    color: 0x161920,
+    roughness: 0.68,
+    metalness: 0.14,
+    clearcoat: 0.12,
+    clearcoatRoughness: 0.56,
+    bumpMap: polymerGrainBump || null,
+    bumpScale: polymerGrainBump ? 0.0007 : 0,
+    envMapIntensity: 1.0
   });
   const darkRecessMat = new THREE.MeshStandardMaterial({
-    color: 0x0a0c10,
-    roughness: 0.85,
+    color: 0x090b0f,
+    roughness: 0.88,
     metalness: 0.12
   });
-  const gripRubberMat = new THREE.MeshStandardMaterial({
-    color: 0x111318,
-    roughness: 0.9,
-    metalness: 0.04,
+  const gripRubberMat = new PhysicalOrStd({
+    color: 0x101217,
+    roughness: 0.92,
+    metalness: 0.03,
+    sheen: 0.22,
+    sheenRoughness: 0.85,
     bumpMap: stippleBump || null,
-    bumpScale: stippleBump ? 0.0014 : 0
+    bumpScale: stippleBump ? 0.0021 : 0,
+    envMapIntensity: 0.72
   });
-  const brushedSteelMat = new THREE.MeshStandardMaterial({
-    color: 0xdbe3ec,
-    roughness: 0.18,
-    metalness: 0.92
+  const brushedSteelMat = new PhysicalOrStd({
+    color: 0xe2e8f0,
+    roughness: 0.16,
+    metalness: 0.94,
+    anisotropy: 0.65,
+    bumpMap: brushedMetalBump || null,
+    bumpScale: brushedMetalBump ? 0.0004 : 0,
+    envMapIntensity: 1.35
   });
-  const gunmetalMat = new THREE.MeshStandardMaterial({
+  const gunmetalMat = new PhysicalOrStd({
     color: 0x3b4252,
-    roughness: 0.32,
-    metalness: 0.78
+    roughness: 0.30,
+    metalness: 0.82,
+    clearcoat: 0.15,
+    clearcoatRoughness: 0.4,
+    bumpMap: brushedMetalBump || null,
+    bumpScale: brushedMetalBump ? 0.00035 : 0,
+    envMapIntensity: 1.2
   });
   const redDotMat = new THREE.MeshBasicMaterial({ color: 0xff2e2e });
   const sightGreenMat = new THREE.MeshBasicMaterial({ color: 0x38ff7a });
   const laserGreenLensMat = new THREE.MeshBasicMaterial({ color: 0x10b981 });
   const laserRedLensMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
 
-  const bay1Mat = new THREE.MeshStandardMaterial({ color: 0x1a1e26, roughness: 0.58, metalness: 0.16 });
-  const bay2Mat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.52, metalness: 0.24 });
+  const bay1Mat = new PhysicalOrStd({
+    color: 0x1a1e26,
+    roughness: 0.54,
+    metalness: 0.16,
+    clearcoat: 0.16,
+    clearcoatRoughness: 0.48,
+    bumpMap: polymerGrainBump || null,
+    bumpScale: polymerGrainBump ? 0.0006 : 0
+  });
+  const bay2Mat = new PhysicalOrStd({
+    color: 0x64748b,
+    roughness: 0.48,
+    metalness: 0.24,
+    clearcoat: 0.18,
+    clearcoatRoughness: 0.44,
+    bumpMap: polymerGrainBump || null,
+    bumpScale: polymerGrainBump ? 0.0006 : 0
+  });
   const ledMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     emissive: 0xfff8e1,
     emissiveIntensity: 0.0,
-    roughness: 0.1,
-    metalness: 0.12
+    roughness: 0.08,
+    metalness: 0.15
   });
 
   // =========================================================================
@@ -506,12 +604,12 @@ export function buildTaser7WeaponModel(THREE, options = {}) {
   const sideRailMesh = new THREE.Mesh(sideRailGeo, mattePolymerMat);
   group.add(sideRailMesh);
 
-  // Crisp TASER 7 side decals on left & right receiver flanks
+  // Crisp TASER 7 side decals on left & right receiver flanks (lit PBR so they catch studio highlights)
   if (leftMarkTex && rightMarkTex) {
     const decalGeo = new THREE.PlaneGeometry(0.095, 0.024);
     const leftDecal = new THREE.Mesh(
       decalGeo,
-      new THREE.MeshBasicMaterial({ map: leftMarkTex, transparent: true, depthWrite: false })
+      new THREE.MeshStandardMaterial({ map: leftMarkTex, transparent: true, depthWrite: false, roughness: 0.42, metalness: 0.1 })
     );
     leftDecal.rotation.y = -Math.PI / 2;
     leftDecal.position.set(-0.0273, 0.015, -0.026);
@@ -519,7 +617,7 @@ export function buildTaser7WeaponModel(THREE, options = {}) {
 
     const rightDecal = new THREE.Mesh(
       decalGeo,
-      new THREE.MeshBasicMaterial({ map: rightMarkTex, transparent: true, depthWrite: false })
+      new THREE.MeshStandardMaterial({ map: rightMarkTex, transparent: true, depthWrite: false, roughness: 0.42, metalness: 0.1 })
     );
     rightDecal.rotation.y = Math.PI / 2;
     rightDecal.position.set(0.0273, 0.015, -0.026);
@@ -821,6 +919,26 @@ export function buildTaser7WeaponModel(THREE, options = {}) {
   cidMesh.position.z = 0.0036;
   cidMesh.renderOrder = 3;
   cidGroup.add(cidMesh);
+
+  // Thin glossy protective cover glass over OLED for realistic specular sheen
+  const cidGlassMesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.0445, 0.020),
+    new PhysicalOrStd({
+      color: 0xffffff,
+      roughness: 0.05,
+      metalness: 0.05,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.04,
+      transparent: true,
+      opacity: 0.11,
+      depthWrite: false,
+      envMapIntensity: 1.4
+    })
+  );
+  cidGlassMesh.name = 'Taser7_CID_CoverGlass';
+  cidGlassMesh.position.z = 0.0041;
+  cidGlassMesh.renderOrder = 4;
+  cidGroup.add(cidGlassMesh);
   group.add(cidGroup);
 
   if (cidCanvas && cidTexture) {
